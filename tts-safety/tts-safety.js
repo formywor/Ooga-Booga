@@ -26,7 +26,19 @@ $('tts-test')?.addEventListener('click',async event=>{
  try{
   const response=await fetch(api+'/v1/tts/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apiKey,event:'chat',data:{username:'Nebula test',comment:'This is a harmless Nebula TTS connection test.'}})});
   const result=await response.json();if(!response.ok)throw new Error('HTTP '+response.status+' · '+(typeof result.code==='string'?result.code:'UNKNOWN_ERROR'));
-  status.textContent='Test queued. Check that your overlay speaks the harmless test message.';
+  if(!result.queued){status.textContent='The test was filtered, so no audio was queued. Check your TTS moderation settings.';return;}
+  status.textContent='Message passed moderation. Waiting for the overlay to confirm playback…';
+  const deadline=Date.now()+12000;
+  while(Date.now()<deadline){
+   await new Promise(resolve=>setTimeout(resolve,900));
+   const check=await fetch(api+'/v1/tts/overlay/status',{headers:{Authorization:'Bearer '+apiKey}});
+   if(!check.ok)break;
+   const overlay=await check.json();
+   if(overlay.lastEventId===result.eventId&&overlay.lastResult==='played'){status.textContent='Test played by your Nebula overlay. If you could not hear it, check that the source is unmuted and routed to stream audio.';return;}
+   if(overlay.lastEventId===result.eventId&&overlay.lastResult==='failed'){status.textContent='The overlay received the test but could not play it: '+(overlay.lastError||'check its selected voice and audio settings.');return;}
+  }
+  const check=await fetch(api+'/v1/tts/overlay/status',{headers:{Authorization:'Bearer '+apiKey}}).catch(()=>null),overlay=check?.ok?await check.json().catch(()=>null):null;
+  status.textContent=overlay?.online?'The test is still waiting in the overlay queue. Keep the Nebula source active in the LIVE scene and confirm it is not muted.':'The test passed moderation but the overlay is offline. Add its browser source to the active LIVE Studio scene; opening this setup page alone cannot play the audio.';
  }catch(error){status.textContent=error instanceof TypeError?'Could not reach Nebula’s API. Check your connection and retry.':'Test failed: '+error.message+'.';}
  finally{testButton.disabled=false;}
 });
