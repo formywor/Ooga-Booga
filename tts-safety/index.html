@@ -4,13 +4,14 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Live TTS Safety · Nebula</title>
   <meta name="description" content="Filter TikTok LIVE chat before speech, with a browser-source overlay and no extra desktop download.">
-  <link rel="icon" href="/nebula.svg"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tts-safety/tts-safety.css?v=ai-review-switch-1">
+  <link rel="icon" href="/nebula.svg"><link rel="stylesheet" href="/styles.css?v=tts-update-1"><link rel="stylesheet" href="/tts-safety/tts-safety.css?v=tts-update-1">
   <script src="/verification-policy.js?v=email-1" defer></script><script src="/account.js?v=email-1" defer></script>
 </head>
 <body class="tts-page">
   <header class="tts-header"><a href="/">✦ Nebula</a><div><a href="/developers/">Developers</a><button id="account-button" class="tts-account"><span id="account-avatar" class="avatar">N</span><span><span id="account-label">Sign in</span><small id="account-caption">Your Nebula account</small></span></button></div></header>
   <main class="tts-main">
     <span class="tts-kicker">LIVE CHAT SAFETY</span>
+    <aside class="release-announcement tts-release-announcement"><strong>LIVE TTS update</strong><span>Better slang checks, a four-emoji speech cap, voice preview, and optional automatic AI review. Thank you to small creator <strong>@Sweet_jams</strong> for flagging the rough edges.</span></aside>
     <h1>Let chat speak.<br><span>Keep the stream safe.</span></h1>
     <p class="tts-lead">Nebula checks TikTok LIVE comments before they reach speech. Use TikFinity Desktop’s built-in Event API and a Nebula browser connector, then add the private speech overlay to OBS or LIVE Studio. No separate helper app to install.</p>
     <div class="tts-note"><strong>Important setup detail</strong><p>This uses Nebula’s speech overlay. Turn off TikFinity’s direct comment-to-speech action so unfiltered audio cannot play separately. TikFinity remains your event source.</p></div>
@@ -47,7 +48,7 @@
     <section class="tts-card tts-privacy">
       <h2>What is stored?</h2>
       <p>Clean comments are not saved. For blocked comments, Nebula stores the detected term, username, time, event ID, and a one-way hash for up to 7 days so the creator can review what happened. The public overlay never receives the detected term. Anonymous connections receive 11,000 events per rolling 120 hours; a connection lasts 30 days.</p>
-      <p>Nebula+ AI review is optional and off by default. When enabled, every comment rejected by a content filter is sent to your selected eligible Nebula model; if it cannot return a clear verdict, Nebula tries other available models allowed for your account. D2 is never used. The comment is held while review runs and stays muted if no reviewer returns a clear safe verdict. Each model attempt uses your normal Nebula allowance. The model may allow ordinary slang or names, but it cannot override explicit blocked terms, your custom blocked phrases, or language, emoji, and link restrictions. TikFinity cooldown and duplicate-message drops are not sent for AI review.</p>
+      <p>Nebula+ AI review is optional and off by default. Turn it on in Settings → TTS. Nebula chooses a low-usage model first and automatically tries eligible backups. D2 is never used. The comment waits during review, which can add up to 20 seconds; if no reviewer returns a clear safe verdict, it stays muted. Filtered comment text is sent to Nebula and completed reviews use the account’s normal allowance. Protected slurs, custom blocked phrases, and creator-selected language, link, or emoji restrictions always stay blocked. Duplicate and cooldown drops are not sent for review.</p>
     </section>
     <section class="tts-card">
       <h2>Private review history</h2>
@@ -55,7 +56,7 @@
       <label for="tts-claim-key">Connection key</label><input id="tts-claim-key" class="tts-claim-key" autocomplete="off" placeholder="Paste the private key you saved">
       <button id="tts-claim" class="tts-primary tts-inline">Link connection</button><button id="tts-load-events" class="tts-secondary" disabled>Load flagged events</button>
       <p id="tts-account-status" role="status" aria-live="polite"></p><div id="tts-events-summary" class="tts-events-summary" hidden></div><button id="tts-export-events" class="tts-secondary" type="button" disabled>Download 7-day moderation report</button><div id="tts-events" class="tts-events"></div>
-      <div id="tts-ai-settings" class="tts-ai-settings" hidden><h3>Nebula+ review for filtered comments</h3><label class="tts-ai-toggle"><input id="tts-ai-enabled" type="checkbox" role="switch"> Ask Nebula AI to review every comment rejected by content filters</label><label for="tts-ai-model">First review model</label><select id="tts-ai-model" class="tts-claim-key"></select><button id="tts-ai-save" class="tts-secondary">Save review settings</button><p class="tts-small">Off by default. When on, the selected model runs first, followed by available account-eligible models if it times out, is busy, or returns no clear verdict. Nebula waits up to 8 seconds per model. Comments stay muted if review cannot finish safely. Each attempt uses your normal Nebula allowance. TikFinity duplicate and cooldown drops are not sent for review. Filtered comments are shared with the model service to make this decision; D2 is never used.</p></div>
+      <p class="tts-small">Nebula+ review settings are in <a href="/?settings=tts">Settings → TTS</a> with voice and creator controls.</p>
     </section>
     <p class="tts-footer">TikFinity’s own TTS is separate from this overlay. Nebula filters only events sent to this service. <a href="https://tikfinity.zerody.one/tiktok/actionsandevents" target="_blank" rel="noopener">TikFinity Actions &amp; Events guide</a></p>
   </main>
