@@ -183,7 +183,7 @@
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=async()=>{const patch={workspaceView:b.dataset.view};try{if(account)await window.NebulaAuth.savePreferences(patch);window.NebulaWorkspace.setDisplay(patch);$('#view-picker').open=false;}catch{notice('Your view could not be saved. Please try again.');}});
   document.addEventListener('click',e=>{for(const id of ['model-picker','view-picker'])if(!$('#'+id).contains(e.target))$('#'+id).open=false;});
   setInterval(checkReviews,300000);
-  $('#features-menu').addEventListener('click',e=>{if(e.target.closest('button'))$('#features-menu').open=false;});
+  const featuresMenu=$('#features-menu');featuresMenu.addEventListener('click',e=>{if(e.target.closest('button,a')&&!e.target.closest('summary'))featuresMenu.open=false;});document.addEventListener('click',e=>{if(!featuresMenu.contains(e.target))featuresMenu.open=false;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&featuresMenu.open){featuresMenu.open=false;featuresMenu.querySelector('summary')?.focus();}});
   function updateJump(){const el=$('#scroll-area');$('#jump-latest').hidden=$('#thread').hidden||el.scrollHeight-el.scrollTop-el.clientHeight<120;}
   $('#scroll-area').addEventListener('scroll',updateJump,{passive:true});$('#jump-latest').onclick=()=>{$('#scroll-area').scrollTop=$('#scroll-area').scrollHeight;updateJump();};
   $('#dismiss-ultra-notice').onclick=async()=>{const patch={hideUltraNotice:true};window.NebulaWorkspace.setDisplay(patch);if(account)try{await window.NebulaAuth.savePreferences(patch);}catch{notice('Notice dismissed on this device. Account sync is unavailable.');}};
