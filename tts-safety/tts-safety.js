@@ -34,7 +34,7 @@ $('tts-test')?.addEventListener('click',async event=>{
    const check=await fetch(api+'/v1/tts/overlay/status',{headers:{Authorization:'Bearer '+apiKey}});
    if(!check.ok)break;
    const overlay=await check.json();
-   if(overlay.lastEventId===result.eventId&&overlay.lastResult==='played'){status.textContent='Test played by your Nebula overlay. If you could not hear it, check that the source is unmuted and routed to stream audio.';return;}
+   if(overlay.lastEventId===result.eventId&&overlay.lastResult==='played'){status.textContent='Test played by your Nebula overlay using '+(overlay.lastVoiceName||'the browser default voice')+'. If you could not hear it, check that the source is unmuted and routed to stream audio.';return;}
    if(overlay.lastEventId===result.eventId&&overlay.lastResult==='failed'){status.textContent='The overlay received the test but could not play it: '+(overlay.lastError||'check its selected voice and audio settings.');return;}
   }
   const check=await fetch(api+'/v1/tts/overlay/status',{headers:{Authorization:'Bearer '+apiKey}}).catch(()=>null),overlay=check?.ok?await check.json().catch(()=>null):null;

@@ -20,7 +20,7 @@ function speakOnce(synth,text,voiceChoice,rate,volume){
   const utterance=new SpeechSynthesisUtterance(text);if(voiceChoice){utterance.voice=voiceChoice;utterance.lang=voiceChoice.lang;}
   utterance.rate=rate;utterance.volume=volume;let finished=false;
   let started=false;
-  const done=(ok,reason='')=>{if(finished)return;finished=true;clearTimeout(timer);resolve({ok,reason,started});};
+  const done=(ok,reason='')=>{if(finished)return;finished=true;clearTimeout(timer);resolve({ok,reason,started,voiceName:voiceChoice?.name||'Automatic · browser default'});};
   utterance.onstart=()=>{started=true;try{synth.resume();}catch{}};
   utterance.onend=()=>done(true);
   utterance.onerror=event=>done(false,event.error||'speech-error');
@@ -28,10 +28,11 @@ function speakOnce(synth,text,voiceChoice,rate,volume){
   try{synth.cancel();synth.resume();synth.speak(utterance);}catch{done(false,'speech-unavailable');}
  });
 }
-async function speakWithFallback(synth,text,settings){
- const voices=await availableVoices(synth),selected=voices.find(v=>settings.voiceURI&&v.voiceURI===settings.voiceURI)||(settings.voiceName&&voices.find(v=>v.name===settings.voiceName&&(!settings.voiceLang||v.lang===settings.voiceLang))),sameLanguage=settings.voiceLang&&voices.find(v=>v.lang.toLowerCase()===settings.voiceLang.toLowerCase()&&v!==selected),choices=[];
- if(selected)choices.push(selected);if(sameLanguage&&sameLanguage!==selected)choices.push(sameLanguage);choices.push(null);
- const rate=Math.min(1.5,Math.max(.6,Number(settings.voiceRate)||1)),volume=Math.min(1,Math.max(0,Number.isFinite(settings.voiceVolume)?settings.voiceVolume:1));
+async function speakWithFallback(synth,text,settings,globalSettings=null){
+ const voices=await availableVoices(synth),choices=[];
+ const addChoices=prefs=>{if(!prefs)return;const selected=voices.find(v=>prefs.voiceURI&&v.voiceURI===prefs.voiceURI)||(prefs.voiceName&&voices.find(v=>v.name===prefs.voiceName&&(!prefs.voiceLang||v.lang===prefs.voiceLang))),sameLanguage=prefs.voiceLang&&voices.find(v=>v.lang.toLowerCase()===prefs.voiceLang.toLowerCase()&&v!==selected);if(selected&&!choices.includes(selected))choices.push(selected);if(sameLanguage&&!choices.includes(sameLanguage))choices.push(sameLanguage);};
+ addChoices(settings);addChoices(globalSettings);choices.push(null);
+ const controls=globalSettings||settings,rate=Math.min(1.5,Math.max(.6,Number(controls.voiceRate)||1)),volume=Math.min(1,Math.max(0,Number.isFinite(controls.voiceVolume)?controls.voiceVolume:1));
  if(volume===0)return {ok:false,reason:'The saved overlay volume is 0%. Raise it in Settings → TTS.'};
  let reason='speech-unavailable';for(const choice of choices){const result=await speakOnce(synth,text,choice,rate,volume);if(result.ok)return result;reason=result.reason||reason;if(result.started)return result;}
  return {ok:false,reason,started:false};
@@ -56,9 +57,9 @@ try{
     await heartbeat('speaking',snapshot.key);
     const synth=window.speechSynthesis;
     if(!synth||typeof SpeechSynthesisUtterance==='undefined')throw new Error('Speech is not supported by this browser source.');
-    result=await speakWithFallback(synth,item.text,voice);
+    result=await speakWithFallback(synth,item.text,item.voice||voice,item.voice?voice:null);
    }catch(error){result={ok:false,reason:error.message||'speech-unavailable'};}
-   try{await fetch(api+'/v1/tts/overlay/ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,eventId:snapshot.key,claimId,played:result.ok,error:result.ok?'':result.reason})});}catch{}
+   try{await fetch(api+'/v1/tts/overlay/ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,eventId:snapshot.key,claimId,played:result.ok,error:result.ok?'':result.reason,voiceName:result.voiceName})});}catch{}
    if(result.ok){card.classList.remove('show');await heartbeat('ready',snapshot.key,'played').catch(()=>{});}
    else{lastError=result.reason;show('Voice could not play. '+result.reason+' Check that this browser source is in the active LIVE Studio scene and its audio is enabled.');await heartbeat('error',snapshot.key,'failed',result.reason).catch(()=>{});await wait(6500);card.classList.remove('show');}
   }).catch(error=>{lastError=error?.message||'overlay-error';});
