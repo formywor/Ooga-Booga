@@ -28,13 +28,22 @@ function speakOnce(synth,text,voiceChoice,rate,volume){
   try{synth.cancel();synth.resume();synth.speak(utterance);}catch{done(false,'speech-unavailable');}
  });
 }
-async function speakWithFallback(synth,text,settings,globalSettings=null){
+async function speakHosted(text,prefs,controls,eventId,eventClaimId){
+ const response=await fetch(api+'/v1/tts/overlay/synthesize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,eventId,claimId:eventClaimId,text,voice:prefs.voiceURI})});
+ if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.code||'online-voice-unavailable');}
+ const url=URL.createObjectURL(await response.blob()),player=new Audio(url),volume=Math.min(1,Math.max(0,Number.isFinite(controls.voiceVolume)?controls.voiceVolume:1)),rate=Math.min(1.5,Math.max(.6,Number(controls.voiceRate)||1));player.volume=volume;player.playbackRate=rate;
+ return await new Promise(resolve=>{let done=false;const finish=(ok,reason='')=>{if(done)return;done=true;clearTimeout(timer);player.onended=null;player.onerror=null;URL.revokeObjectURL(url);resolve({ok,reason,started:ok,voiceName:prefs.voiceName||'Nebula online voice'});},timer=setTimeout(()=>{player.pause();finish(false,'online-voice-timeout');},Math.min(30000,Math.max(7000,text.length*180)));player.onended=()=>finish(true);player.onerror=()=>finish(false,'online-voice-playback-failed');player.play().catch(error=>finish(false,error?.name==='NotAllowedError'?'audio-playback-blocked':'online-voice-playback-failed'));});
+}
+async function speakWithFallback(synth,text,settings,globalSettings=null,eventId='',eventClaimId=''){
+ const controls=globalSettings||settings,remoteTried=new Set();let remoteReason='';
+ for(const prefs of [settings,globalSettings])if(prefs?.voiceURI?.startsWith('nebula-hosted:')&&!remoteTried.has(prefs.voiceURI)){remoteTried.add(prefs.voiceURI);try{return await speakHosted(text,prefs,controls,eventId,eventClaimId);}catch(error){remoteReason=error.message||'online-voice-unavailable';}}
+ if(!synth||typeof SpeechSynthesisUtterance==='undefined')return {ok:false,reason:remoteReason||'Speech is not supported by this browser source. Choose a Nebula online voice or use a browser source with speech support.',started:false};
  const voices=await availableVoices(synth),choices=[];
  const addChoices=prefs=>{if(!prefs)return;const selected=voices.find(v=>prefs.voiceURI&&v.voiceURI===prefs.voiceURI)||(prefs.voiceName&&voices.find(v=>v.name===prefs.voiceName&&(!prefs.voiceLang||v.lang===prefs.voiceLang))),sameLanguage=prefs.voiceLang&&voices.find(v=>v.lang.toLowerCase()===prefs.voiceLang.toLowerCase()&&v!==selected);if(selected&&!choices.includes(selected))choices.push(selected);if(sameLanguage&&!choices.includes(sameLanguage))choices.push(sameLanguage);};
  addChoices(settings);addChoices(globalSettings);choices.push(null);
- const controls=globalSettings||settings,rate=Math.min(1.5,Math.max(.6,Number(controls.voiceRate)||1)),volume=Math.min(1,Math.max(0,Number.isFinite(controls.voiceVolume)?controls.voiceVolume:1));
+ const rate=Math.min(1.5,Math.max(.6,Number(controls.voiceRate)||1)),volume=Math.min(1,Math.max(0,Number.isFinite(controls.voiceVolume)?controls.voiceVolume:1));
  if(volume===0)return {ok:false,reason:'The saved overlay volume is 0%. Raise it in Settings → TTS.'};
- let reason='speech-unavailable';for(const choice of choices){const result=await speakOnce(synth,text,choice,rate,volume);if(result.ok)return result;reason=result.reason||reason;if(result.started)return result;}
+ let reason=remoteReason||'speech-unavailable';for(const choice of choices){const result=await speakOnce(synth,text,choice,rate,volume);if(result.ok)return result;reason=result.reason||reason;if(result.started)return result;}
  return {ok:false,reason,started:false};
 }
 try{
@@ -56,8 +65,7 @@ try{
    try{
     await heartbeat('speaking',snapshot.key);
     const synth=window.speechSynthesis;
-    if(!synth||typeof SpeechSynthesisUtterance==='undefined')throw new Error('Speech is not supported by this browser source.');
-    result=await speakWithFallback(synth,item.text,item.voice||voice,item.voice?voice:null);
+    result=await speakWithFallback(synth,item.text,item.voice||voice,item.voice?voice:null,snapshot.key,claimId);
    }catch(error){result={ok:false,reason:error.message||'speech-unavailable'};}
    try{await fetch(api+'/v1/tts/overlay/ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,eventId:snapshot.key,claimId,played:result.ok,error:result.ok?'':result.reason,voiceName:result.voiceName})});}catch{}
    if(result.ok){card.classList.remove('show');await heartbeat('ready',snapshot.key,'played').catch(()=>{});}
