@@ -10,22 +10,24 @@ async function heartbeat(state='ready',eventId=null,result=null,error=null){
  if(!response.ok)throw new Error('The overlay connection expired or could not report its status.');
  const data=await response.json();if(data.voice)voice=data.voice;return data;
 }
-async function availableVoices(synth){
- let list=synth.getVoices();if(list.length)return list;
- await new Promise(resolve=>{const finish=()=>{clearTimeout(timer);synth.removeEventListener('voiceschanged',finish);resolve();},timer=setTimeout(finish,2500);synth.addEventListener('voiceschanged',finish,{once:true});});
+async function availableVoices(synth,preference){
+ const matches=list=>list.some(v=>(preference?.voiceURI&&v.voiceURI===preference.voiceURI)||(preference?.voiceName&&v.name.toLowerCase()===preference.voiceName.toLowerCase()&&(!preference.voiceLang||v.lang.toLowerCase()===preference.voiceLang.toLowerCase())));
+ let list=synth.getVoices();if(list.length&&(!preference?.voiceName||matches(list)))return list;
+ await new Promise(resolve=>{let settled=false;const finish=()=>{if(settled)return;settled=true;clearTimeout(timer);synth.removeEventListener('voiceschanged',changed);resolve();},changed=()=>{if(matches(synth.getVoices()))finish();},timer=setTimeout(finish,list.length?1200:3000);synth.addEventListener('voiceschanged',changed);});
  return synth.getVoices();
 }
-function speakOnce(synth,text,voiceChoice,rate,volume){
+function speakOnce(synth,text,voiceChoice,rate,volume,language='en-US'){
  return new Promise(resolve=>{
-  const utterance=new SpeechSynthesisUtterance(text);if(voiceChoice){utterance.voice=voiceChoice;utterance.lang=voiceChoice.lang;}
+  const utterance=new SpeechSynthesisUtterance(text);utterance.lang=voiceChoice?.lang||language;if(voiceChoice)utterance.voice=voiceChoice;
   utterance.rate=rate;utterance.volume=volume;let finished=false;
   let started=false;
-  const done=(ok,reason='')=>{if(finished)return;finished=true;clearTimeout(timer);resolve({ok,reason,started,voiceName:voiceChoice?.name||'Automatic · browser default'});};
+  const retryableErrors=new Set(['voice-unavailable','language-unavailable','synthesis-unavailable','synthesis-failed','audio-busy']);
+  const done=(ok,reason='')=>{if(finished)return;finished=true;clearTimeout(timer);resolve({ok,reason,started,retryable:retryableErrors.has(reason),voiceName:voiceChoice?.name||'Automatic · browser default'});};
   utterance.onstart=()=>{started=true;try{synth.resume();}catch{}};
   utterance.onend=()=>done(true);
   utterance.onerror=event=>done(false,event.error||'speech-error');
-  const timer=setTimeout(()=>{try{synth.cancel();}catch{}done(false,'speech-timeout');},Math.min(30000,Math.max(7000,text.length*125)));
-  try{synth.cancel();synth.resume();synth.speak(utterance);}catch{done(false,'speech-unavailable');}
+  const timer=setTimeout(()=>{try{synth.cancel();}catch{}done(false,'speech-timeout');},Math.min(90000,Math.max(12000,text.length*260/Math.max(.6,rate))));
+  (async()=>{try{synth.cancel();await wait(90);synth.resume();synth.speak(utterance);}catch{done(false,'speech-unavailable');}})();
  });
 }
 async function speakHosted(text,prefs,controls,eventId,eventClaimId){
@@ -38,12 +40,12 @@ async function speakWithFallback(synth,text,settings,globalSettings=null,eventId
  const controls=globalSettings||settings,remoteTried=new Set();let remoteReason='';
  for(const prefs of [settings,globalSettings])if(prefs?.voiceURI?.startsWith('nebula-hosted:')&&!remoteTried.has(prefs.voiceURI)){remoteTried.add(prefs.voiceURI);if((onlineVoiceCooldowns.get(prefs.voiceURI)||0)>Date.now()){remoteReason='online voice is temporarily paused after a failed request';continue;}try{const result=await speakHosted(text,prefs,controls,eventId,eventClaimId);onlineVoiceCooldowns.delete(prefs.voiceURI);return result;}catch(error){onlineVoiceCooldowns.set(prefs.voiceURI,Date.now()+180000);remoteReason=error.message||'online-voice-unavailable';}}
  if(!synth||typeof SpeechSynthesisUtterance==='undefined')return {ok:false,reason:remoteReason||'Speech is not supported by this browser source. Choose a Nebula online voice or use a browser source with speech support.',started:false};
- const voices=await availableVoices(synth),choices=[];
- const addChoices=prefs=>{if(!prefs)return;const selected=voices.find(v=>prefs.voiceURI&&v.voiceURI===prefs.voiceURI)||(prefs.voiceName&&voices.find(v=>v.name===prefs.voiceName&&(!prefs.voiceLang||v.lang===prefs.voiceLang))),sameLanguage=prefs.voiceLang&&voices.find(v=>v.lang.toLowerCase()===prefs.voiceLang.toLowerCase()&&v!==selected);if(selected&&!choices.includes(selected))choices.push(selected);if(sameLanguage&&!choices.includes(sameLanguage))choices.push(sameLanguage);};
+ const preferred=settings?.voiceURI?.startsWith('nebula-hosted:')?globalSettings:settings,voices=await availableVoices(synth,preferred),choices=[];
+ const addChoices=prefs=>{if(!prefs)return;const selected=voices.find(v=>prefs.voiceURI&&v.voiceURI===prefs.voiceURI)||(prefs.voiceName&&voices.find(v=>v.name.toLowerCase()===prefs.voiceName.toLowerCase()&&(!prefs.voiceLang||v.lang.toLowerCase()===prefs.voiceLang.toLowerCase()))),sameLanguage=prefs.voiceLang&&voices.find(v=>v.lang.toLowerCase()===prefs.voiceLang.toLowerCase()&&v!==selected);if(selected&&!choices.includes(selected))choices.push(selected);if(sameLanguage&&!choices.includes(sameLanguage))choices.push(sameLanguage);};
  addChoices(settings);addChoices(globalSettings);choices.push(null);
  const rate=Math.min(1.5,Math.max(.6,Number(controls.voiceRate)||1)),volume=Math.min(1,Math.max(0,Number.isFinite(controls.voiceVolume)?controls.voiceVolume:1));
  if(volume===0)return {ok:false,reason:'The saved overlay volume is 0%. Raise it in Settings → TTS.'};
- let reason=remoteReason||'speech-unavailable';for(const choice of choices){const result=await speakOnce(synth,text,choice,rate,volume);if(result.ok)return result;reason=result.reason||reason;if(result.started)return result;}
+ let reason=remoteReason||'speech-unavailable';for(const choice of choices){const result=await speakOnce(synth,text,choice,rate,volume,settings?.voiceLang||globalSettings?.voiceLang||'en-US');if(result.ok)return result;reason=result.reason||reason;if(result.started&&!result.retryable)return result;}
  return {ok:false,reason,started:false};
 }
 try{
