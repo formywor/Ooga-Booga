@@ -2,7 +2,7 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-
 import {getDatabase,ref,onChildAdded} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
 const params=new URLSearchParams(location.hash.slice(1)),token=params.get('token'),card=document.getElementById('speech'),api='https://api.scriptnovaa.com';
 if(!token||!/^[a-f0-9]{64}$/.test(token)){document.body.textContent='Invalid Nebula overlay link.';throw new Error('invalid overlay link');}
-let queue=Promise.resolve(),voice={},lastError='';const claimId=crypto.randomUUID().replaceAll('-',''),seenEvents=new Set();
+let queue=Promise.resolve(),voice={},lastError='';const onlineVoiceCooldowns=new Map(),claimId=crypto.randomUUID().replaceAll('-',''),seenEvents=new Set();
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function show(message){card.textContent=message;card.classList.add('show');}
 async function heartbeat(state='ready',eventId=null,result=null,error=null){
@@ -36,7 +36,7 @@ async function speakHosted(text,prefs,controls,eventId,eventClaimId){
 }
 async function speakWithFallback(synth,text,settings,globalSettings=null,eventId='',eventClaimId=''){
  const controls=globalSettings||settings,remoteTried=new Set();let remoteReason='';
- for(const prefs of [settings,globalSettings])if(prefs?.voiceURI?.startsWith('nebula-hosted:')&&!remoteTried.has(prefs.voiceURI)){remoteTried.add(prefs.voiceURI);try{return await speakHosted(text,prefs,controls,eventId,eventClaimId);}catch(error){remoteReason=error.message||'online-voice-unavailable';}}
+ for(const prefs of [settings,globalSettings])if(prefs?.voiceURI?.startsWith('nebula-hosted:')&&!remoteTried.has(prefs.voiceURI)){remoteTried.add(prefs.voiceURI);if((onlineVoiceCooldowns.get(prefs.voiceURI)||0)>Date.now()){remoteReason='online voice is temporarily paused after a failed request';continue;}try{const result=await speakHosted(text,prefs,controls,eventId,eventClaimId);onlineVoiceCooldowns.delete(prefs.voiceURI);return result;}catch(error){onlineVoiceCooldowns.set(prefs.voiceURI,Date.now()+180000);remoteReason=error.message||'online-voice-unavailable';}}
  if(!synth||typeof SpeechSynthesisUtterance==='undefined')return {ok:false,reason:remoteReason||'Speech is not supported by this browser source. Choose a Nebula online voice or use a browser source with speech support.',started:false};
  const voices=await availableVoices(synth),choices=[];
  const addChoices=prefs=>{if(!prefs)return;const selected=voices.find(v=>prefs.voiceURI&&v.voiceURI===prefs.voiceURI)||(prefs.voiceName&&voices.find(v=>v.name===prefs.voiceName&&(!prefs.voiceLang||v.lang===prefs.voiceLang))),sameLanguage=prefs.voiceLang&&voices.find(v=>v.lang.toLowerCase()===prefs.voiceLang.toLowerCase()&&v!==selected);if(selected&&!choices.includes(selected))choices.push(selected);if(sameLanguage&&!choices.includes(sameLanguage))choices.push(sameLanguage);};
