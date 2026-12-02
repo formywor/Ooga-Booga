@@ -3,8 +3,10 @@ export function createSpeechFallbackPlan(voices,preference,allowBackup=true){
  const plan=selected?[selected]:[];
  if(!allowBackup)return plan;
  const language=(preference?.voiceLang||'en-US').toLowerCase();
- plan.push(...voices.filter(voice=>voice!==selected&&voice.lang.toLowerCase()===language).sort((a,b)=>Number(b.localService)-Number(a.localService)));
- // null asks the browser to use its own default and is intentionally last.
- plan.push(null);
+ plan.push(...voices.filter(voice=>voice!==selected&&!voice.default&&voice.lang.toLowerCase()===language).sort((a,b)=>Number(b.localService)-Number(a.localService)));
+ // Prefer the browser's explicitly identified default last so the overlay can
+ // report its actual name. Use implicit browser default only when none is listed.
+ const browserDefault=voices.find(voice=>voice.default&&voice!==selected);
+ if(browserDefault)plan.push(browserDefault);else plan.push(null);
  return plan;
 }

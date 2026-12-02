@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js';
 import {getDatabase,ref,onChildAdded} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import {createSpeechFallbackPlan} from './speech-fallback.mjs';
+import {createSpeechFallbackPlan} from './speech-fallback.mjs?v=actual-playback-status-1';
 const params=new URLSearchParams(location.hash.slice(1)),token=params.get('token'),card=document.getElementById('speech'),api='https://api.scriptnovaa.com';
 if(!token||!/^[a-f0-9]{64}$/.test(token)){document.body.textContent='Invalid Nebula overlay link.';throw new Error('invalid overlay link');}
 let queue=Promise.resolve(),voice={},lastError='';const onlineVoiceCooldowns=new Map(),claimId=crypto.randomUUID().replaceAll('-',''),seenEvents=new Set();
