@@ -1,5 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js';
 import {getDatabase,ref,onChildAdded} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
+import {createSpeechFallbackPlan} from './speech-fallback.mjs';
 const params=new URLSearchParams(location.hash.slice(1)),token=params.get('token'),card=document.getElementById('speech'),api='https://api.scriptnovaa.com';
 if(!token||!/^[a-f0-9]{64}$/.test(token)){document.body.textContent='Invalid Nebula overlay link.';throw new Error('invalid overlay link');}
 let queue=Promise.resolve(),voice={},lastError='';const onlineVoiceCooldowns=new Map(),claimId=crypto.randomUUID().replaceAll('-',''),seenEvents=new Set();
@@ -37,16 +38,16 @@ async function speakHosted(text,prefs,controls,eventId,eventClaimId){
  return await new Promise(resolve=>{let done=false;const finish=(ok,reason='')=>{if(done)return;done=true;clearTimeout(timer);player.onended=null;player.onerror=null;URL.revokeObjectURL(url);resolve({ok,reason,started:ok,voiceName:prefs.voiceName||'Nebula online voice'});},timer=setTimeout(()=>{player.pause();finish(false,'online-voice-timeout');},Math.min(30000,Math.max(7000,text.length*180)));player.onended=()=>finish(true);player.onerror=()=>finish(false,'online-voice-playback-failed');player.play().catch(error=>finish(false,error?.name==='NotAllowedError'?'audio-playback-blocked':'online-voice-playback-failed'));});
 }
 async function speakWithFallback(synth,text,settings,globalSettings=null,eventId='',eventClaimId=''){
- const controls=globalSettings||settings,allowBrowserBackup=settings?.browserSpeechBackup!==false&&globalSettings?.browserSpeechBackup!==false,remoteTried=new Set();let remoteReason='';
- for(const prefs of [settings,globalSettings])if(prefs?.voiceURI?.startsWith('nebula-hosted:')&&!remoteTried.has(prefs.voiceURI)){remoteTried.add(prefs.voiceURI);if((onlineVoiceCooldowns.get(prefs.voiceURI)||0)>Date.now()){remoteReason='online voice is temporarily paused after a failed request';continue;}try{const result=await speakHosted(text,prefs,controls,eventId,eventClaimId);onlineVoiceCooldowns.delete(prefs.voiceURI);return result;}catch(error){onlineVoiceCooldowns.set(prefs.voiceURI,Date.now()+180000);remoteReason=error.message||'online-voice-unavailable';}}
- if(!allowBrowserBackup&&remoteTried.size)return {ok:false,reason:remoteReason||'Browser speech backup is turned off in Settings → TikTok LIVE TTS.',started:false};
+ const controls=globalSettings||settings,allowBrowserBackup=settings?.browserSpeechBackup!==false&&globalSettings?.browserSpeechBackup!==false,preferred=settings||globalSettings,hasLocalPreference=!!preferred&&!preferred.voiceURI?.startsWith('nebula-hosted:')&&!!(preferred.voiceURI||preferred.voiceName),remotePrefs=hasLocalPreference?[]:[preferred,globalSettings],remoteTried=new Set();let remoteReason='';
+ for(const prefs of remotePrefs)if(prefs?.voiceURI?.startsWith('nebula-hosted:')&&!remoteTried.has(prefs.voiceURI)){remoteTried.add(prefs.voiceURI);if((onlineVoiceCooldowns.get(prefs.voiceURI)||0)>Date.now()){remoteReason='online voice is temporarily paused after a failed request';continue;}try{const result=await speakHosted(text,prefs,controls,eventId,eventClaimId);onlineVoiceCooldowns.delete(prefs.voiceURI);return result;}catch(error){onlineVoiceCooldowns.set(prefs.voiceURI,Date.now()+180000);remoteReason=error.message||'online-voice-unavailable';}}
+ const hostedSelected=remoteTried.size>0||preferred?.voiceURI?.startsWith('nebula-hosted:');
+ if(!allowBrowserBackup&&hostedSelected)return {ok:false,reason:remoteReason||'Browser speech backup is turned off in Settings → TikTok LIVE TTS.',started:false};
  if(!synth||typeof SpeechSynthesisUtterance==='undefined')return {ok:false,reason:remoteReason||'Speech is not supported by this browser source. Choose a Nebula online voice or use a browser source with speech support.',started:false};
- const preferred=settings?.voiceURI?.startsWith('nebula-hosted:')?globalSettings:settings,voices=await availableVoices(synth,preferred),choices=[];
- const addChoices=prefs=>{if(!prefs)return;const selected=voices.find(v=>prefs.voiceURI&&v.voiceURI===prefs.voiceURI)||(prefs.voiceName&&voices.find(v=>v.name.toLowerCase()===prefs.voiceName.toLowerCase()&&(!prefs.voiceLang||v.lang.toLowerCase()===prefs.voiceLang.toLowerCase()))),sameLanguage=prefs.voiceLang&&voices.find(v=>v.lang.toLowerCase()===prefs.voiceLang.toLowerCase()&&v!==selected);if(selected&&!choices.includes(selected))choices.push(selected);if(sameLanguage&&!choices.includes(sameLanguage))choices.push(sameLanguage);};
- addChoices(settings);if(allowBrowserBackup)addChoices(globalSettings);if(allowBrowserBackup)choices.push(null);
+ const browserPreference=hostedSelected?globalSettings:preferred,voices=await availableVoices(synth,browserPreference),choices=createSpeechFallbackPlan(voices,browserPreference,allowBrowserBackup);
+ if(!choices.length)return {ok:false,reason:'The selected voice is not available in this LIVE browser. Enable browser speech backup or choose a voice installed in LIVE Studio/OBS.',started:false};
  const rate=Math.min(1.5,Math.max(.6,Number(controls.voiceRate)||1)),volume=Math.min(1,Math.max(0,Number.isFinite(controls.voiceVolume)?controls.voiceVolume:1));
  if(volume===0)return {ok:false,reason:'The saved overlay volume is 0%. Raise it in Settings → TTS.'};
- let reason=remoteReason||'speech-unavailable';for(const choice of choices){const result=await speakOnce(synth,text,choice,rate,volume,settings?.voiceLang||globalSettings?.voiceLang||'en-US');if(result.ok)return result;reason=result.reason||reason;if(result.started&&!result.retryable)return result;}
+ let reason=remoteReason||'speech-unavailable';for(const choice of choices){const result=await speakOnce(synth,text,choice,rate,volume,browserPreference?.voiceLang||globalSettings?.voiceLang||'en-US');if(result.ok)return result;reason=result.reason||reason;}
  return {ok:false,reason,started:false};
 }
 try{
