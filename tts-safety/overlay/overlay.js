@@ -1,11 +1,12 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js';
 import {getDatabase,ref,onChildAdded} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
 import {createSpeechFallbackPlan,voiceForQueuedMessage} from './speech-fallback.mjs?v=voice-live-settings-1';
-const params=new URLSearchParams(location.hash.slice(1)),token=params.get('token'),card=document.getElementById('speech'),api='https://api.scriptnovaa.com';
+const params=new URLSearchParams(location.hash.slice(1)),token=params.get('token'),outputMode=new URLSearchParams(location.search).get('output')==='browser'?'browser':'studio',card=document.getElementById('speech'),api='https://api.scriptnovaa.com';
 if(!token||!/^[a-f0-9]{64}$/.test(token)){document.body.textContent='Invalid Nebula overlay link.';throw new Error('invalid overlay link');}
-let queue=Promise.resolve(),voice={},lastError='';const onlineVoiceCooldowns=new Map(),claimId=crypto.randomUUID().replaceAll('-',''),seenEvents=new Set();
+let queue=Promise.resolve(),voice={},lastError='',browserSpeechEnabled=outputMode!=='browser',enableBrowserSpeech;const browserSpeechReady=new Promise(resolve=>enableBrowserSpeech=resolve),onlineVoiceCooldowns=new Map(),claimId=crypto.randomUUID().replaceAll('-',''),seenEvents=new Set();
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function show(message){card.textContent=message;card.classList.add('show');}
+if(outputMode==='browser'){document.body.classList.add('browser-player');const button=document.getElementById('browser-speech-start'),status=document.getElementById('browser-speech-status');button?.addEventListener('click',()=>{try{window.speechSynthesis?.resume();}catch{}browserSpeechEnabled=true;enableBrowserSpeech();button.disabled=true;button.textContent='Browser speech is on';if(status)status.textContent='Ready. Keep this tab open while you stream.';});}
 async function heartbeat(state='ready',eventId=null,result=null,error=null){
  const response=await fetch(api+'/v1/tts/overlay/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,state,...(eventId?{eventId}:{}),...(result?{result}:{}),...(error?{error:String(error).slice(0,120)}:{})})});
  if(!response.ok)throw new Error('The overlay connection expired or could not report its status.');
@@ -62,7 +63,8 @@ try{
   const item=snapshot.val();if(!item||item.expiresAt<=Date.now()||typeof item.text!=='string'||seenEvents.has(snapshot.key))return;seenEvents.add(snapshot.key);if(seenEvents.size>500)seenEvents.delete(seenEvents.values().next().value);
   queue=queue.then(async()=>{
    if(item.expiresAt<=Date.now())return;
-   const claimResponse=await fetch(api+'/v1/tts/overlay/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,eventId:snapshot.key,claimId})});
+   if(outputMode==='browser'&&!browserSpeechEnabled)await browserSpeechReady;
+   const claimResponse=await fetch(api+'/v1/tts/overlay/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,eventId:snapshot.key,claimId,outputMode})});
    if(!claimResponse.ok)throw new Error('Could not claim this message for one-time playback.');const claim=await claimResponse.json();if(claim.claimed!==true)return;
    card.classList.remove('show');show(item.text);
    let result={ok:false,reason:'speech-unavailable'};

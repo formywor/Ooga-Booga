@@ -26,6 +26,10 @@
         <div class="tts-copy-row"><input id="tts-key" readonly autocomplete="off"><button data-copy="tts-key">Copy</button></div>
         <label for="tts-overlay-url">OBS / LIVE Studio browser-source URL</label>
         <div class="tts-copy-row"><input id="tts-overlay-url" readonly autocomplete="off"><button data-copy="tts-overlay-url">Copy</button></div>
+        <label for="tts-browser-player-url">Direct browser speech player URL</label>
+        <div class="tts-copy-row"><input id="tts-browser-player-url" readonly autocomplete="off"><button data-copy="tts-browser-player-url">Copy</button></div>
+        <p class="tts-small">Choose “Directly from a Nebula browser tab” in Settings → TTS, then open this link in Chrome and click Start browser speech. Keep that tab open during LIVE. It uses this same connection and keeps the OBS / LIVE Studio voice source quiet.</p>
+        <a id="tts-browser-player-open" class="tts-secondary" target="_blank" rel="noopener" hidden>Open browser speech player</a>
         <button id="tts-test" class="tts-secondary">Send a harmless test message</button>
         <button id="tts-revoke" class="tts-secondary">Revoke this connection</button>
         <p class="tts-warning">Anyone with either value can use this connection. Don’t put them in a public post or share them with viewers. The key expires in 30 days.</p>
@@ -42,7 +46,7 @@
       <p class="tts-small">The connector listens only for chat events and forwards them to Nebula. Keep the connector tab open while streaming. Do not create a TikFinity “Trigger Webhook” action for this connection.</p>
     </section>
     <section class="tts-card">
-      <div class="tts-step"><span>03</span><div><h2>Add the Nebula voice overlay</h2><p>Paste the private overlay URL above into OBS or LIVE Studio as a browser source. Allow audio and set the source size to match your canvas. Keep the source enabled in the active LIVE scene, turn on its audio, and check the LIVE Studio or OBS mixer to make sure it is not muted. Do not rely on a setup-page preview alone. The speech card fades away after each message, but the browser source itself must stay active. Send a harmless test and wait for Nebula to confirm playback before going LIVE.</p></div></div>
+      <div class="tts-step"><span>03</span><div><h2>Choose where speech plays</h2><p>Use the OBS / LIVE Studio browser source as usual, or choose direct browser speech in Settings → TTS and open the Browser speech player URL above in Chrome. The browser player uses your Chrome voice list and the same key; it does not need another connection. Keep only the selected output mode running so speech is not duplicated.</p></div></div>
       <p>English dictionary words and common slang can be spoken. Known slurs and profanity stay blocked. Emoji and other languages follow your TTS settings. You can change strictness, add extra blocked phrases, choose an overlay voice, and customize the spoken moderation notice in Settings → TTS.</p><p class="tts-small">No word filter catches every context or evasion pattern. Keep TikTok’s own safeguards and a human moderator enabled.</p>
     </section>
     <section class="tts-card tts-privacy">
@@ -71,6 +75,6 @@
     <p id="auth-feedback" class="auth-feedback" role="status" aria-live="polite"></p><button type="button" id="retry-auth" class="text-action" hidden>Try again</button><button type="button" id="reset-signin" class="text-action" hidden>Use another account</button>
   </dialog>
   <script src="/tts-safety/tts-account.js?v=review-all-filters-1" defer></script>
-  <script src="/tts-safety/tts-safety.js?v=voice-delivery-4" defer></script>
+  <script src="/tts-safety/tts-safety.js?v=browser-player-1" defer></script>
 </body>
 </html>
