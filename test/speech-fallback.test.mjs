@@ -8,7 +8,7 @@ test('selected local voice is tried first and browser default is last',()=>{
  const browserDefault={voiceURI:'default',name:'Browser default voice',lang:'en-US',localService:true,default:true};
  const other={voiceURI:'us',name:'Google US English',lang:'en-US',localService:true};
  const plan=createSpeechFallbackPlan([alternate,browserDefault,other,selected],{voiceURI:'uk-male',voiceName:selected.name,voiceLang:'en-GB'},true);
- assert.deepEqual(plan,[selected,alternate,browserDefault]);
+ assert.deepEqual(plan,[selected,alternate,other,browserDefault]);
 });
 
 test('browser-local fallback is opt-in and does not silently select another voice when disabled',()=>{
@@ -23,4 +23,12 @@ test('saved voice matches by name and language when browser voice identifiers di
  const plan=createSpeechFallbackPlan([selected],{voiceURI:'chrome-uk',voiceName:'Google UK English Male',voiceLang:'en-GB'},true);
  assert.equal(plan[0],selected);
  assert.equal(plan.at(-1),null);
+});
+
+test('an explicit matching-family browser voice is preferred over the default fallback',()=>{
+ const browserDefault={voiceURI:'default',name:'Browser default voice',lang:'en-US',localService:true,default:true};
+ const english={voiceURI:'english',name:'Google US English',lang:'en-US',localService:true};
+ const other={voiceURI:'french',name:'French voice',lang:'fr-FR',localService:true};
+ const plan=createSpeechFallbackPlan([browserDefault,other,english],{voiceName:'Missing UK voice',voiceLang:'en-GB'},true);
+ assert.deepEqual(plan,[english,other,browserDefault]);
 });
