@@ -1,3 +1,9 @@
+export function voiceForQueuedMessage(item,latestVoice){
+ if(item?.voiceOverride===true&&item.voice)return item.voice;
+ if(latestVoice&&Object.keys(latestVoice).length)return latestVoice;
+ return item?.voice||latestVoice||{};
+}
+
 export function createSpeechFallbackPlan(voices,preference,allowBackup=true){
  const selected=voices.find(voice=>preference?.voiceURI&&voice.voiceURI===preference.voiceURI)||(preference?.voiceName&&voices.find(voice=>voice.name.toLowerCase()===preference.voiceName.toLowerCase()&&(!preference.voiceLang||voice.lang.toLowerCase()===preference.voiceLang.toLowerCase())));
  const plan=selected?[selected]:[];

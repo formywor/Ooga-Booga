@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js';
 import {getDatabase,ref,onChildAdded} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import {createSpeechFallbackPlan} from './speech-fallback.mjs?v=final-recovery-1';
+import {createSpeechFallbackPlan,voiceForQueuedMessage} from './speech-fallback.mjs?v=voice-live-settings-1';
 const params=new URLSearchParams(location.hash.slice(1)),token=params.get('token'),card=document.getElementById('speech'),api='https://api.scriptnovaa.com';
 if(!token||!/^[a-f0-9]{64}$/.test(token)){document.body.textContent='Invalid Nebula overlay link.';throw new Error('invalid overlay link');}
 let queue=Promise.resolve(),voice={},lastError='';const onlineVoiceCooldowns=new Map(),claimId=crypto.randomUUID().replaceAll('-',''),seenEvents=new Set();
@@ -69,7 +69,11 @@ try{
    try{
     await heartbeat('speaking',snapshot.key);
     const synth=window.speechSynthesis;
-    result=await speakWithFallback(synth,item.text,item.voice||voice,item.voice?voice:null,snapshot.key,claimId);
+    // Queued messages normally inherit the latest saved account voice so
+    // voice changes take effect without refreshing the browser source.
+    // Keep a queued voice only when it is an explicit per-viewer override.
+    const messageVoice=voiceForQueuedMessage(item,voice);
+    result=await speakWithFallback(synth,item.text,messageVoice,voice,snapshot.key,claimId);
    }catch(error){result={ok:false,reason:error.message||'speech-unavailable'};}
    try{await fetch(api+'/v1/tts/overlay/ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,eventId:snapshot.key,claimId,played:result.ok,error:result.ok?'':result.reason,voiceName:result.voiceName})});}catch{}
    if(result.ok){card.classList.remove('show');await heartbeat('ready',snapshot.key,'played').catch(()=>{});}
