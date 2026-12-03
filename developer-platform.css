@@ -3,3 +3,4 @@
 .reset-gift-form fieldset{border:1px solid #ffffff26;border-radius:10px;padding:4px 12px}
 .reset-gift-form fieldset label{display:flex;flex-direction:row;align-items:center;gap:8px;margin:8px 0}
 .reset-gift-form input[type=checkbox]{width:auto}
+.dev-announcements{margin:0 0 20px}.dev-announcement{border:1px solid #b8a0ff35;border-radius:14px;background:linear-gradient(130deg,#211d31,#17171f);padding:18px 20px;margin:12px 0}.dev-announcement.maintenance{border-color:#e7b85b55}.dev-announcement.incident{border-color:#f07d8255}.dev-announcement-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.dev-announcement h3{margin:12px 0 4px}.dev-announcement p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.dev-announcement .dev-tag{margin:0}
