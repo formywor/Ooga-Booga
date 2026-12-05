@@ -6,9 +6,10 @@ if(!token||!/^[a-f0-9]{64}$/.test(token)){document.body.textContent='Invalid Neb
 let queue=Promise.resolve(),voice={},lastError='',browserSpeechEnabled=outputMode!=='browser',enableBrowserSpeech;const browserSpeechReady=new Promise(resolve=>enableBrowserSpeech=resolve),onlineVoiceCooldowns=new Map(),claimId=crypto.randomUUID().replaceAll('-',''),seenEvents=new Set();
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function show(message){card.textContent=message;card.classList.add('show');}
-if(outputMode==='browser'){document.body.classList.add('browser-player');const button=document.getElementById('browser-speech-start'),status=document.getElementById('browser-speech-status');button?.addEventListener('click',()=>{try{window.speechSynthesis?.resume();}catch{}browserSpeechEnabled=true;enableBrowserSpeech();button.disabled=true;button.textContent='Browser speech is on';if(status)status.textContent='Ready. Keep this tab open while you stream.';});}
+if(outputMode==='browser'){document.body.classList.add('browser-player');const button=document.getElementById('browser-speech-start'),status=document.getElementById('browser-speech-status');button?.addEventListener('click',()=>{try{window.speechSynthesis?.resume();}catch{}browserSpeechEnabled=true;enableBrowserSpeech();button.disabled=true;button.textContent='Browser speech is on';if(status)status.textContent='Ready. Keep this tab open while you stream.';heartbeat('ready').catch(error=>{lastError=error.message;});});}
 async function heartbeat(state='ready',eventId=null,result=null,error=null){
- const response=await fetch(api+'/v1/tts/overlay/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,state,...(eventId?{eventId}:{}),...(result?{result}:{}),...(error?{error:String(error).slice(0,120)}:{})})});
+ const readyToSpeak=outputMode!=='browser'||browserSpeechEnabled;
+ const response=await fetch(api+'/v1/tts/overlay/heartbeat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,state,outputMode,readyToSpeak,...(eventId?{eventId}:{}),...(result?{result}:{}),...(error?{error:String(error).slice(0,120)}:{})})});
  if(!response.ok)throw new Error('The overlay connection expired or could not report its status.');
  const data=await response.json();if(data.voice)voice=data.voice;return data;
 }
