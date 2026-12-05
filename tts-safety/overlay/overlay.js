@@ -23,7 +23,7 @@ function speakOnce(synth,text,voiceChoice,rate,volume,language='en-US'){
   const utterance=new SpeechSynthesisUtterance(text);utterance.lang=voiceChoice?.lang||language;if(voiceChoice)utterance.voice=voiceChoice;
   utterance.rate=rate;utterance.volume=volume;let finished=false;
   let started=false;
-  const retryableErrors=new Set(['voice-unavailable','language-unavailable','synthesis-unavailable','synthesis-failed','audio-busy']);
+  const retryableErrors=new Set(['voice-unavailable','language-unavailable','synthesis-unavailable','synthesis-failed','audio-busy','interrupted','canceled']);
   const done=(ok,reason='')=>{if(finished)return;finished=true;clearTimeout(timer);resolve({ok,reason,started,retryable:retryableErrors.has(reason),voiceName:voiceChoice?.name||'Automatic · browser default'});};
   utterance.onstart=()=>{started=true;try{synth.resume();}catch{}};
   utterance.onend=()=>done(true);
@@ -48,7 +48,7 @@ async function speakWithFallback(synth,text,settings,globalSettings=null,eventId
  if(!choices.length)return {ok:false,reason:'The selected voice is not available in this LIVE browser. Enable browser speech backup or choose a voice installed in LIVE Studio/OBS.',started:false};
  const rate=Math.min(1.5,Math.max(.6,Number(controls.voiceRate)||1)),volume=Math.min(1,Math.max(0,Number.isFinite(controls.voiceVolume)?controls.voiceVolume:1));
  if(volume===0)return {ok:false,reason:'The saved overlay volume is 0%. Raise it in Settings → TTS.'};
- let reason=remoteReason||'speech-unavailable';for(const choice of choices){const result=await speakOnce(synth,text,choice,rate,volume,browserPreference?.voiceLang||globalSettings?.voiceLang||'en-US');if(result.ok)return result;reason=result.reason||reason;}
+ let reason=remoteReason||'speech-unavailable';for(let index=0;index<choices.length;index++){const choice=choices[index];let result=await speakOnce(synth,text,choice,rate,volume,browserPreference?.voiceLang||globalSettings?.voiceLang||'en-US');if(result.ok)return result;if(index===0&&result.retryable&&!result.started){await wait(180);result=await speakOnce(synth,text,choice,rate,volume,browserPreference?.voiceLang||globalSettings?.voiceLang||'en-US');if(result.ok)return result;}reason=result.reason||reason;}
  return {ok:false,reason,started:false};
 }
 try{
