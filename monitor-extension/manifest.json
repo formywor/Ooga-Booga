@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "MON-itor Study Session Companion",
+  "version": "0.1.0",
+  "description": "Shows allowed tabs and records active browser-tab changes during a MON-itor session.",
+  "permissions": ["tabs", "windows"],
+  "host_permissions": ["https://scriptnovaa.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://scriptnovaa.com/monitor/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "action": { "default_title": "MON-itor session companion" }
+}

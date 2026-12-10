@@ -20,9 +20,117 @@
   let savedUrls = [];
   let timerId = null;
   let focusAway = false;
+  let extensionConnected = false;
+  let extensionSessionActive = false;
+  let extensionStartWaiter = null;
+  let extensionTabs = [];
+  let lastTabEvent = '';
+  let lastTabEventAt = 0;
   let startedAt = 0;
   let pausedAt = 0;
   let pausedTotal = 0;
+
+  function extensionPost(message) {
+    window.postMessage({ source: 'NEBULA_MONITOR_PAGE', message }, location.origin);
+  }
+
+  function updateStartAvailability() {
+    const hasAllowedTab = Boolean(document.querySelector('input[name="allowed-browser-tab"]:checked'));
+    $('monitor-start').disabled = !extensionConnected || !hasAllowedTab || !navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder;
+  }
+
+  function setExtensionStatus(state, message) {
+    const pill = $('extension-status-pill');
+    pill.classList.toggle('is-online', state === 'online');
+    pill.classList.toggle('is-session', state === 'session');
+    pill.classList.toggle('is-offline', state === 'offline');
+    $('extension-status-text').textContent = message;
+    updateStartAvailability();
+  }
+
+  function renderAllowedTabs(tabs) {
+    extensionTabs = Array.isArray(tabs) ? tabs : [];
+    const list = $('allowed-tabs-list');
+    list.replaceChildren();
+    if (!extensionTabs.length) {
+      const p = document.createElement('p');
+      p.className = 'monitor-empty';
+      p.textContent = 'No other browser tabs are available in this window. Open the tabs you may use, then refresh this list.';
+      list.append(p);
+      updateStartAvailability();
+      return;
+    }
+    extensionTabs.forEach(tab => {
+      const label = document.createElement('label');
+      label.className = 'monitor-tab-option';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.name = 'allowed-browser-tab';
+      checkbox.value = String(tab.id);
+      checkbox.dataset.origin = tab.origin || '';
+      checkbox.disabled = !tab.origin;
+      checkbox.addEventListener('change', updateStartAvailability);
+      const text = document.createElement('span');
+      const title = document.createElement('strong');
+      title.textContent = tab.title || tab.host || 'Browser tab';
+      const host = document.createElement('small');
+      host.textContent = tab.host || 'Restricted browser page';
+      text.append(title, host);
+      label.append(checkbox, text);
+      list.append(label);
+    });
+    updateStartAvailability();
+  }
+
+  function handleExtensionMessage(message) {
+    if (!message || typeof message.type !== 'string') return;
+    if (message.type === 'connected') {
+      extensionConnected = true;
+      setExtensionStatus(extensionSessionActive ? 'session' : 'online', extensionSessionActive ? 'Monitoring this session' : 'Extension connected');
+      extensionPost({ type: 'request-tabs' });
+    } else if (message.type === 'connecting') {
+      if (!extensionConnected) setExtensionStatus('offline', 'Connecting to browser extension…');
+    } else if (message.type === 'disconnected') {
+      extensionConnected = false;
+      renderAllowedTabs([]);
+      setExtensionStatus('offline', 'Browser extension disconnected');
+      if (extensionStartWaiter) {
+        extensionStartWaiter.resolve(false);
+        extensionStartWaiter = null;
+      }
+      if (extensionSessionActive && recorder && ['recording', 'paused'].includes(recorder.state)) {
+        addEvent('Browser extension disconnected · session stopped because tab monitoring ended', 'focus');
+        finishRecording('The browser extension disconnected. The recording was saved, and tab monitoring stopped.');
+      }
+    } else if (message.type === 'tabs') {
+      renderAllowedTabs(message.tabs);
+      if (message.error) setStatus(setupStatus, message.error, true);
+    } else if (message.type === 'session-started') {
+      if (extensionStartWaiter) {
+        extensionStartWaiter.resolve(Boolean(message.ok));
+        extensionStartWaiter = null;
+      }
+      if (!message.ok) setStatus(setupStatus, message.error || 'The extension could not start tab monitoring.', true);
+    } else if (message.type === 'tab-event' && extensionSessionActive && recorder && recorder.state === 'recording') {
+      const host = String(message.host || 'Browser tab').slice(0, 253);
+      const key = `${message.eventType}|${message.tabId || ''}|${host}|${Boolean(message.allowed)}|${Boolean(message.restricted)}`;
+      const eventAt = Date.now();
+      if (key === lastTabEvent && eventAt - lastTabEventAt < 500) return;
+      lastTabEvent = key;
+      lastTabEventAt = eventAt;
+      const label = message.eventType === 'tab-address-changed'
+        ? `Tab address changed · ${host}${message.allowed ? ' · allowed' : ' · not on allowlist'}`
+        : `Active tab · ${host}${message.allowed ? ' · allowed' : ' · not on allowlist'}`;
+      addEvent(label, message.allowed ? 'normal' : 'focus');
+    } else if (message.type === 'window-focus-event' && extensionSessionActive && recorder && recorder.state === 'recording') {
+      addEvent(message.eventType === 'browser-lost-focus' ? 'Chrome lost focus · destination not observed' : 'Another Chrome window became active', 'focus');
+    }
+  }
+
+  window.addEventListener('message', event => {
+    if (event.source !== window || event.origin !== location.origin || event.data?.source !== 'NEBULA_MONITOR_EXTENSION') return;
+    handleExtensionMessage(event.data.message);
+  });
 
   function db() {
     if (!('indexedDB' in window)) return Promise.reject(new Error('This browser does not support local recording storage.'));
@@ -158,13 +266,41 @@
       setStatus(setupStatus, 'Screen recording is not supported in this browser. Try an up-to-date Chrome, Edge, or Firefox window over HTTPS.', true);
       return;
     }
+    if (!extensionConnected) {
+      setStatus(setupStatus, 'Connect the MON-itor browser extension before starting a session.', true);
+      return;
+    }
+    const allowedTabs = [...document.querySelectorAll('input[name="allowed-browser-tab"]:checked')].map(input => ({ id: Number(input.value), origin: input.dataset.origin }));
+    if (!allowedTabs.length) {
+      setStatus(setupStatus, 'Select at least one browser tab allowed for this session.', true);
+      return;
+    }
     $('monitor-start').disabled = true;
-    setStatus(setupStatus, 'Choose the tab, window, or screen you want to share in the browser prompt.');
+    setStatus(setupStatus, 'Starting tab monitoring…');
     try {
-      mediaStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 12, max: 15 } }, audio: false });
+      const monitoringStarted = await new Promise(resolve => {
+        extensionStartWaiter = { resolve };
+        extensionPost({ type: 'start-session', allowedTabs });
+        setTimeout(() => {
+          if (!extensionStartWaiter) return;
+          extensionStartWaiter = null;
+          resolve(false);
+        }, 3000);
+      });
+      if (!monitoringStarted) throw new Error('The extension did not confirm tab monitoring. Reconnect it and try again.');
+      extensionSessionActive = true;
+      setExtensionStatus('session', 'Monitoring this session');
+      setStatus(setupStatus, 'Choose one browser tab in the browser prompt.');
+      mediaStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 12, max: 15 } }, audio: false, preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'exclude' });
+      const shareSurface = mediaStream.getVideoTracks()[0]?.getSettings?.().displaySurface;
+      if (shareSurface !== 'browser') {
+        clearStream();
+        throw new Error('The browser did not confirm a single tab was selected. In Chrome, choose the Tab option and select one tab, then try again.');
+      }
+      if (!extensionConnected) throw new Error('The browser extension disconnected before the session could start. Reconnect it and try again.');
       const resources = [...form.querySelectorAll('input[name="resource"]:checked')].map(input => input.value);
       const title = $('session-title').value.trim() || 'Study session';
-      current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '' };
+      current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, allowedBrowserTabs: allowedTabs.map(item => extensionTabs.find(tab => tab.id === item.id)?.host || new URL(item.origin).hostname), createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '' };
       chunks = [];
       startedAt = Date.now();
       pausedAt = 0;
@@ -177,7 +313,8 @@
       playerEmpty.hidden = true;
       liveCard.hidden = false;
       setupCard.hidden = true;
-      addEvent('Recording started · screen selected by student', 'normal', startedAt);
+      addEvent('Recording started · one browser tab selected by student', 'normal', startedAt);
+      addEvent(`Tab monitoring started · ${current.allowedBrowserTabs.join(', ')}`, 'normal', startedAt);
       const captureTrack = mediaStream.getVideoTracks()[0];
       captureTrack?.addEventListener('ended', () => {
         if (recorder && ['recording', 'paused'].includes(recorder.state)) {
@@ -196,13 +333,16 @@
       setStatus(setupStatus, '');
       setStatus(liveStatus, 'Recording locally. Use Pause for breaks, then Stop and save when finished.');
     } catch (error) {
+      if (extensionSessionActive || extensionConnected) extensionPost({ type: 'stop-session' });
+      extensionSessionActive = false;
+      if (extensionConnected) setExtensionStatus('online', 'Extension connected');
       clearStream();
       current = null;
       recorder = null;
       liveCard.hidden = true;
       setupCard.hidden = false;
       setControls('idle');
-      setStatus(setupStatus, error?.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked. Nothing was recorded. Choose the screen again when you’re ready.' : `Could not start screen sharing: ${error?.message || 'unknown browser error'}`, true);
+      setStatus(setupStatus, error?.name === 'NotAllowedError' ? 'Screen sharing was cancelled or blocked. Tab monitoring was stopped and nothing was recorded. Choose the screen again when you’re ready.' : `Could not start: ${error?.message || 'unknown browser error'}`, true);
     } finally {
       $('monitor-start').disabled = false;
     }
@@ -211,6 +351,7 @@
   function pauseSession() {
     if (!recorder || recorder.state !== 'recording') return;
     recorder.pause();
+    extensionPost({ type: 'pause-session' });
     pausedAt = Date.now();
     addEvent('Break started · recording paused', 'break', pausedAt);
     setControls('paused');
@@ -223,6 +364,7 @@
     const now = Date.now();
     pausedTotal += now - pausedAt;
     recorder.resume();
+    extensionPost({ type: 'resume-session' });
     addEvent('Session resumed', 'break', now);
     setControls('recording');
     setStatus(liveStatus, 'Recording resumed.');
@@ -240,6 +382,9 @@
       addEvent('Recording stopped by student', 'normal', current.endedAt);
     }
     setControls('saving');
+    extensionPost({ type: 'stop-session' });
+    extensionSessionActive = false;
+    if (extensionConnected) setExtensionStatus('online', 'Extension connected');
     setStatus(liveStatus, 'Finishing the recording and saving it locally…');
     recorder.stop();
   }
@@ -288,6 +433,7 @@
       title: session.title,
       note: session.note || '',
       resourcesDeclaredByStudent: session.resources || [],
+      allowedBrowserWebsitesSelectedByStudent: session.allowedBrowserTabs || [],
       startedAt: new Date(session.createdAt).toISOString(),
       endedAt: session.endedAt ? new Date(session.endedAt).toISOString() : null,
       activeDurationSeconds: Math.round((session.durationMs || 0) / 1000),
@@ -369,6 +515,9 @@
   }
 
   form.addEventListener('submit', startSession);
+  $('extension-refresh-tabs').addEventListener('click', () => {
+    if (extensionConnected) extensionPost({ type: 'request-tabs' });
+  });
   $('monitor-pause').addEventListener('click', pauseSession);
   $('monitor-resume').addEventListener('click', resumeSession);
   $('monitor-stop').addEventListener('click', () => finishRecording());
@@ -404,9 +553,10 @@
   });
 
   if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
-    $('monitor-start').disabled = true;
     setStatus(setupStatus, 'This browser cannot record a shared screen. Use a recent desktop browser over HTTPS.', true);
   }
+  setExtensionStatus('offline', 'Waiting for browser extension');
+  extensionPost({ type: 'hello' });
   setControls('idle');
   renderSavedSessions();
 })();
