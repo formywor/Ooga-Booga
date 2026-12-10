@@ -9,7 +9,7 @@ export function sessionAllows(value,origins=[]){const u=publicUrl(value);return 
 export function boundedResult(value){
  const walk=(v,k='')=>typeof v==='string'?mask(v).slice(0,k==='text'?10000:1200):Array.isArray(v)?v.slice(0,80).map(x=>walk(x)):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).slice(0,40).map(([key,x])=>[key,walk(x,key)])):v;
  const result=walk(value),bytes=()=>new TextEncoder().encode(JSON.stringify(result)).length;let trimmed=false;
- for(const k of ['network','scripts','forms','errors','elements'])while(bytes()>40000&&result[k]?.length){result[k].pop();trimmed=true;}
+ for(const k of ['network','scripts','forms','errors','elements','accessible'])while(bytes()>40000&&result[k]?.length){result[k].pop();trimmed=true;}
  while(bytes()>40000&&result.text?.length){result.text=result.text.slice(0,Math.floor(result.text.length/2));trimmed=true;}
  if(trimmed)result.truncated=true;if(bytes()>42000)throw Error('PC_RESULT_TOO_LARGE');return result;
 }

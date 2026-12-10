@@ -95,18 +95,19 @@ chrome.runtime.onMessage.addListener((m,sender,respond)=>{if(sender.id!==chrome.
   const current=await state();
   if(!current?.enabled||!current.paired||Date.now()>=current.expiresAt)throw Error('PC_SESSION_EXPIRED');
   const tab=await chrome.tabs.get(m.tabId),u=publicUrl(tab.url);
-  if(!sessionAllows(u.href,current.grantedOrigins)||!await chrome.permissions.contains({origins:[u.origin+'/*']}))throw Error('PC_SITE_PERMISSION_REQUIRED');
+  if(!await chrome.permissions.contains({origins:[u.origin+'/*']}))throw Error('PC_SITE_PERMISSION_REQUIRED');
+  const grantedOrigins=current.grantedOrigins?.includes('https://*/*')?current.grantedOrigins:[...new Set([...(current.grantedOrigins||[]),u.origin+'/*'])];
   const active=(await Promise.all(current.tabs.map(id=>chrome.tabs.get(id).catch(()=>null)))).filter(Boolean);
   const next=await mutate(old=>{
    if(!old?.enabled||old.token!==current.token)return old;
    const tabs=old.tabs.filter(id=>active.some(t=>t.id===id)||!current.tabs.includes(id));
    if(!tabs.includes(tab.id)&&tabs.length>=8)throw Error('PC_TAB_LIMIT');
-   return {...old,tabs:[...new Set([...tabs,tab.id])],selectedTab:tab.id,error:null};
+   return {...old,grantedOrigins,tabs:[...new Set([...tabs,tab.id])],selectedTab:tab.id,error:null};
   });
   if(!next?.enabled||next.token!==current.token)throw Error('PC_STOPPED');
   return {ok:true};
  }
- if(m.type==='START'){if((await state())?.enabled)throw Error('PC_ALREADY_CONNECTED');await stop();const p=await api('/pair/start',{name:m.name||'My computer',protocolVersion:6});const pc={...p,name:m.name||'My computer',enabled:true,paired:false,selectedTab:m.tabId,tabs:[m.tabId],grantedOrigins:m.origins,seen:{},network:[]};await chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});await writeState(pc);await chrome.alarms.create('nebula-pc',{periodInMinutes:.5});poll();return {code:p.code};}throw Error('INVALID_INPUT');};task().then(respond).catch(e=>respond({error:e.message}));return true;});
+ if(m.type==='START'){if((await state())?.enabled)throw Error('PC_ALREADY_CONNECTED');await stop();const p=await api('/pair/start',{name:m.name||'My computer',protocolVersion:7});const pc={...p,name:m.name||'My computer',enabled:true,paired:false,selectedTab:m.tabId,tabs:[m.tabId],grantedOrigins:m.origins,seen:{},network:[]};await chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});await writeState(pc);await chrome.alarms.create('nebula-pc',{periodInMinutes:.5});poll();return {code:p.code};}throw Error('INVALID_INPUT');};task().then(respond).catch(e=>respond({error:e.message}));return true;});
 chrome.alarms.onAlarm.addListener(a=>{if(a.name==='nebula-pc')poll();});
 chrome.tabs.onUpdated.addListener((id,change)=>{if(change.status==='complete')state().then(async s=>{if(s?.enabled&&s.paired&&s.tabs.includes(id)&&Date.now()<s.expiresAt){try{await allowed(id,s);await chrome.scripting.executeScript({target:{tabId:id},files:['content.js'],world:'ISOLATED'});}catch{}}});});
 let trafficRows=[],trafficTimer=null;
@@ -114,5 +115,5 @@ async function traffic(d,error){trafficRows.push({tabId:d.tabId,url:safeUrl(d.ur
 
 chrome.webRequest.onCompleted.addListener(d=>{traffic(d,false);},{urls:['https://*/*']});chrome.webRequest.onErrorOccurred.addListener(d=>{traffic(d,true);},{urls:['https://*/*']});
 
-async function reconnect(){const s=await state();if(s?.enabled){if(s.expiresAt&&s.expiresAt<=Date.now()){await stop();return;}if(s.paired&&s.protocolVersion>=2&&s.protocolVersion<6){try{await api('/agent/'+s.deviceId+'/upgrade',{protocolVersion:6},s);await mutate(old=>old?.enabled&&old.token===s.token?{...old,protocolVersion:6}:old);}catch{}}await chrome.alarms.create('nebula-pc',{periodInMinutes:.5});poll();}}
+async function reconnect(){const s=await state();if(s?.enabled){if(s.expiresAt&&s.expiresAt<=Date.now()){await stop();return;}if(s.paired&&s.protocolVersion>=2&&s.protocolVersion<7){try{await api('/agent/'+s.deviceId+'/upgrade',{protocolVersion:7},s);await mutate(old=>old?.enabled&&old.token===s.token?{...old,protocolVersion:7}:old);}catch{}}await chrome.alarms.create('nebula-pc',{periodInMinutes:.5});poll();}}
 chrome.runtime.onStartup.addListener(reconnect);reconnect();
