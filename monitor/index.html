@@ -29,7 +29,8 @@
     </section>
 
     <section id="setup-card" class="monitor-card" aria-labelledby="setup-title">
-      <div class="monitor-section-heading"><div><span class="monitor-step">01 · SET UP</span><h2 id="setup-title">Choose what belongs in this session</h2></div><span class="monitor-private-pill">Private to this browser</span></div>
+      <div class="monitor-section-heading"><div><span class="monitor-step">01 · SET UP</span><h2 id="setup-title">Choose what belongs in this session</h2></div><div class="monitor-student-id"><span>Student reference ID</span><code id="student-reference-id">Loading…</code><button id="copy-student-reference-id" type="button">Copy</button></div></div>
+      <p class="monitor-help">This reference ID stays in this browser and labels reports you choose to share. It does not let a teacher look up private recordings stored on your device.</p>
       <form id="monitor-setup">
         <label class="monitor-label" for="session-title">Assignment or session name <span>Optional</span></label>
         <input id="session-title" name="title" maxlength="100" placeholder="For example, Biology notes · Chapter 4">
@@ -47,11 +48,24 @@
           </div>
         </fieldset>
 
+        <fieldset class="monitor-fieldset monitor-ai-policy">
+          <legend>AI tools for this assignment</legend>
+          <p class="monitor-help">This applies to a maintained list of AI chat websites. It cannot identify every AI service or detect AI features embedded inside other sites.</p>
+          <div class="monitor-ai-options">
+            <label class="monitor-choice"><input type="radio" name="ai-policy" value="block" checked> <span><strong>AI is not allowed</strong><small>Block known AI chat websites during the session.</small></span></label>
+            <label class="monitor-choice"><input type="radio" name="ai-policy" value="allowed"> <span><strong>AI is needed for this assignment</strong><small>Allow supported AI chat sites and log submitted prompts locally.</small></span></label>
+          </div>
+          <div id="ai-prompt-consent-wrap" hidden>
+            <p class="monitor-ai-sites"><strong>Prompt logging supports:</strong> ChatGPT, Gemini, Claude, Copilot, Perplexity, Grok, DeepSeek, Poe, Meta AI, Mistral Le Chat, and Qwen Chat.</p>
+            <label class="monitor-consent"><input id="ai-prompt-consent" type="checkbox"><span>I understand that prompts I submit on supported AI chat sites during this session will be saved with this local session and included in its downloadable report. Prompt text is not uploaded to Nebula. I can pause or stop monitoring at any time.</span></label>
+          </div>
+        </fieldset>
+
         <fieldset class="monitor-fieldset monitor-tab-fieldset">
           <legend>Browser tabs allowed during this session</legend>
           <p class="monitor-help">The extension reads tab titles and website addresses so you can choose tabs. The selection is per open tab, so two tabs from the same site are separate. During the session, the timeline records active-tab switches and site hostnames only—not full URLs or page contents. It does not read cookies, passwords, or browsing history, and it does not track activity in other apps.</p>
-          <div class="monitor-extension-row"><span id="extension-status-pill" class="monitor-extension-pill is-offline"><i></i><span id="extension-status-text">Browser extension required</span></span><a class="monitor-extension-download" href="/downloads/nebula-monitor-extension.zip" download>Download browser extension</a><button id="extension-refresh-tabs" type="button" class="monitor-subtle-button">Refresh tab list</button></div>
-          <details class="monitor-install-help"><summary>Install the preview extension</summary><ol><li>Download and extract the ZIP file.</li><li>In Chrome, open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li><li>Choose <strong>Load unpacked</strong> and select the extracted <code>monitor-extension</code> folder.</li><li>Return here and refresh this page. The connection should show “Extension connected.”</li></ol><p>The extension asks to view tab information so it can show your allowlist and record tab changes. You can remove it any time in Chrome’s Extensions page.</p></details>
+          <div class="monitor-extension-row"><span id="extension-status-pill" class="monitor-extension-pill is-offline"><i></i><span id="extension-status-text">Browser extension required</span></span><a class="monitor-extension-download" href="/downloads/nebula-monitor-extension-v0.2.0.zip" download>Download browser extension v0.2.0</a><button id="extension-refresh-tabs" type="button" class="monitor-subtle-button">Refresh tab list</button></div>
+          <details class="monitor-install-help"><summary>Install or update the preview extension</summary><ol><li>Download and extract the ZIP file.</li><li>In Chrome, open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li><li>For an existing install, click <strong>Reload</strong>. For a new install, choose <strong>Load unpacked</strong> and select the extracted folder containing <code>manifest.json</code>.</li><li>Accept Chrome’s request for access to the listed AI chat websites. Refresh any already-open AI tabs, return here, and refresh this page.</li></ol><p>AI-site access is used to block listed sites during sessions that disallow AI, or capture submitted prompts during AI-allowed sessions after consent. Prompt text stays in the local session and is never sent to Nebula. You can remove the extension any time in Chrome’s Extensions page.</p></details>
           <div id="allowed-tabs-list" class="monitor-tabs-list"><p class="monitor-empty">Install the extension to list this window’s tabs.</p></div>
           <label class="monitor-consent monitor-extension-consent"><input id="extension-consent" type="checkbox" required><span>I understand the extension will record the website address of each active tab while this session is running. That tab timeline stays on this device unless I download or share the report.</span></label>
         </fieldset>
@@ -81,7 +95,7 @@
           <p id="live-status" class="monitor-status" role="status" aria-live="polite">Choose a screen to begin.</p>
         </div>
       </div>
-      <div class="monitor-timeline-wrap"><div class="monitor-timeline-heading"><div><h3>Session timeline</h3><p>Tab switches show the website address and whether that tab was selected as allowed. A switch to another browser or device may not appear.</p></div><button id="export-report" type="button" disabled>Download report</button></div><ol id="session-timeline" class="monitor-timeline"><li class="timeline-empty">Your session events will appear here.</li></ol></div>
+      <div class="monitor-timeline-wrap"><div class="monitor-timeline-heading"><div><h3>Session timeline</h3><p>The timeline shows active-tab hostnames and whether each specific tab was selected. It does not track other apps or devices.</p></div><div class="monitor-saved-actions"><button id="export-report" type="button" disabled>Download data</button><button id="export-teacher-summary" type="button" disabled>Teacher summary</button></div></div><ol id="session-timeline" class="monitor-timeline"><li class="timeline-empty">Your session events will appear here.</li></ol></div>
     </section>
 
     <section class="monitor-card monitor-saved" aria-labelledby="saved-title">

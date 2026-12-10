@@ -29,6 +29,23 @@
   let pausedAt = 0;
   let pausedTotal = 0;
 
+  function getStudentReferenceId() {
+    const storageKey = 'nebula-monitor-student-reference-v1';
+    try {
+      const existing = localStorage.getItem(storageKey);
+      if (/^MNI-[A-HJ-NP-Z2-9]{8}$/.test(existing || '')) return existing;
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      const id = 'MNI-' + [...bytes].map(byte => alphabet[byte % alphabet.length]).join('');
+      localStorage.setItem(storageKey, id);
+      return id;
+    } catch {
+      return 'MNI-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+    }
+  }
+  const studentReferenceId = getStudentReferenceId();
+
   function extensionPost(message) {
     window.postMessage({ source: 'NEBULA_MONITOR_PAGE', message }, location.origin);
   }
@@ -36,6 +53,12 @@
   function updateStartAvailability() {
     const hasAllowedTab = Boolean(document.querySelector('input[name="allowed-browser-tab"]:checked'));
     $('monitor-start').disabled = !extensionConnected || !hasAllowedTab || !navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder;
+  }
+
+  function updateAiOptions() {
+    const aiAllowed = document.querySelector('input[name="ai-policy"]:checked')?.value === 'allowed';
+    $('ai-prompt-consent-wrap').hidden = !aiAllowed;
+    $('ai-prompt-consent').required = aiAllowed;
   }
 
   function setExtensionStatus(state, message) {
@@ -122,6 +145,13 @@
         ? `Tab site changed · ${host} · ${selectionLabel}`
         : `Active tab · ${host} · ${selectionLabel}`;
       addEvent(label, message.allowed ? 'normal' : 'focus');
+    } else if (message.type === 'ai-prompt' && extensionSessionActive && recorder?.state === 'recording' && current?.aiPolicy === 'allowed') {
+      const prompt = String(message.prompt || '').trim().slice(0, 12000);
+      if (!prompt) return;
+      const at = Number.isFinite(message.at) ? message.at : Date.now();
+      const promptHost = String(message.host || 'AI website').slice(0, 253);
+      current.aiPrompts.push({ at, host: promptHost, prompt });
+      addEvent('Prompt submitted to ' + promptHost + ' · saved locally', 'normal', at);
     }
   }
 
@@ -241,6 +271,7 @@
     $('monitor-stop').disabled = !['recording', 'paused'].includes(mode);
     $('mark-switch').disabled = mode !== 'recording';
     $('export-report').disabled = !current;
+    $('export-teacher-summary').disabled = !current;
     const indicator = $('recording-indicator');
     indicator.classList.toggle('is-recording', mode === 'recording');
     indicator.classList.toggle('is-paused', mode === 'paused');
@@ -273,19 +304,25 @@
       setStatus(setupStatus, 'Select at least one browser tab allowed for this session.', true);
       return;
     }
+    const aiPolicy = form.querySelector('input[name="ai-policy"]:checked')?.value === 'allowed' ? 'allowed' : 'block';
+    const capturePrompts = aiPolicy === 'allowed' && $('ai-prompt-consent').checked;
+    if (aiPolicy === 'allowed' && !capturePrompts) {
+      setStatus(setupStatus, 'Confirm prompt logging before allowing AI for this session.', true);
+      return;
+    }
     $('monitor-start').disabled = true;
     setStatus(setupStatus, 'Starting tab monitoring…');
     try {
       const monitoringStarted = await new Promise(resolve => {
         extensionStartWaiter = { resolve };
-        extensionPost({ type: 'start-session', allowedTabs });
+        extensionPost({ type: 'start-session', allowedTabs, aiPolicy, capturePrompts });
         setTimeout(() => {
           if (!extensionStartWaiter) return;
           extensionStartWaiter = null;
           resolve(false);
         }, 3000);
       });
-      if (!monitoringStarted) throw new Error('The extension did not confirm tab monitoring. Reconnect it and try again.');
+      if (!monitoringStarted) throw new Error('The extension did not confirm tab and AI monitoring. Reconnect it and try again.');
       extensionSessionActive = true;
       setExtensionStatus('session', 'Monitoring this session');
       setStatus(setupStatus, 'Choose one browser tab in the browser prompt.');
@@ -301,6 +338,9 @@
       const allowedHosts = [...new Set(allowedTabs.map(item => extensionTabs.find(tab => tab.id === item.id)?.host || new URL(item.origin).hostname))];
       current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, allowedBrowserTabs: allowedHosts, createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '' };
       chunks = [];
+      current.aiPolicy = aiPolicy;
+      current.aiPrompts = [];
+      current.studentReferenceId = studentReferenceId;
       startedAt = Date.now();
       pausedAt = 0;
       pausedTotal = 0;
@@ -312,6 +352,7 @@
       liveCard.hidden = false;
       setupCard.hidden = true;
       addEvent('Recording started · one browser tab selected by student', 'normal', startedAt);
+      addEvent(aiPolicy === 'allowed' ? 'AI allowed · submitted prompts will be saved locally' : 'AI not allowed · listed AI chat websites blocked during this session', 'normal', startedAt);
       addEvent(`Tab monitoring started · ${current.allowedBrowserTabs.join(', ')}`, 'normal', startedAt);
       const captureTrack = mediaStream.getVideoTracks()[0];
       captureTrack?.addEventListener('ended', () => {
@@ -326,6 +367,7 @@
       recorder.addEventListener('error', e => setStatus(liveStatus, `The recorder reported an error: ${e.error?.message || 'unknown recording error'}. Stop and save if possible.`, true));
       recorder.addEventListener('stop', persistRecording, { once: true });
       recorder.start(1000);
+      extensionPost({ type: 'recording-started' });
       setControls('recording');
       timerId = setInterval(updateTimer, 500);
       setStatus(setupStatus, '');
@@ -427,17 +469,31 @@
   function downloadReport(session) {
     const report = {
       product: 'MON-itor study session log',
-      limitation: 'This report records declared resources and session events only. It does not determine or prove whether AI was used.',
+      limitation: 'This report contains student-declared resources and session events. If the student enabled AI, it also contains prompts captured on supported AI sites. It does not determine or prove whether AI was or was not used.',
       title: session.title,
       note: session.note || '',
       resourcesDeclaredByStudent: session.resources || [],
+      studentReferenceId: session.studentReferenceId || '',
       allowedBrowserWebsitesSelectedByStudent: session.allowedBrowserTabs || [],
+      aiUseSetting: session.aiPolicy === 'allowed' ? 'AI allowed; supported prompt submissions are logged below.' : 'AI not allowed; listed AI chat websites were blocked while the session was active.',
+      submittedAiPrompts: session.aiPrompts || [],
       startedAt: new Date(session.createdAt).toISOString(),
       endedAt: session.endedAt ? new Date(session.endedAt).toISOString() : null,
       activeDurationSeconds: Math.round((session.durationMs || 0) / 1000),
       events: session.events || []
     };
     offerDownload(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), `${slug(session.title)}-session-report.json`);
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  }
+
+  function downloadTeacherSummary(session) {
+    const prompts = (session.aiPrompts || []).map(item => '<article><h3>' + escapeHtml(item.host) + ' · ' + escapeHtml(formatDate(item.at)) + '</h3><pre>' + escapeHtml(item.prompt) + '</pre></article>').join('');
+    const events = '<li><b>Student reference ID:</b> ' + escapeHtml(session.studentReferenceId || '') + '</li>' + (session.events || []).map(item => '<li><time>' + escapeHtml(elapsedLabel(item.elapsedMs)) + '</time> ' + escapeHtml(item.label) + '</li>').join('');
+    const page = '<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>MON-itor session summary</title><style>body{max-width:850px;margin:36px auto;padding:0 20px;color:#20202a;font:16px/1.55 system-ui,sans-serif}header{border-bottom:2px solid #d8d2ef;padding-bottom:14px}h1{margin:5px 0}h2{margin-top:28px}article{padding:12px;margin:10px 0;border:1px solid #ddd;border-radius:10px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f6f5f9;padding:12px;border-radius:8px}li{margin:7px 0}time{font-variant-numeric:tabular-nums;color:#625a72}.notice{padding:12px;background:#f3f0fa;border-radius:8px}@media print{body{margin:0 auto}}</style><header><small>MON-itor · student-shared session record</small><h1>' + escapeHtml(session.title || 'Study session') + '</h1><p>Started ' + escapeHtml(formatDate(session.createdAt)) + ' · ' + escapeHtml(elapsedLabel(session.durationMs || 0)) + ' active</p></header><p><b>Resources declared:</b> ' + escapeHtml((session.resources || []).join(', ') || 'None') + '</p><p><b>Allowed websites selected:</b> ' + escapeHtml((session.allowedBrowserTabs || []).join(', ') || 'None') + '</p><p><b>AI setting:</b> ' + escapeHtml(session.aiPolicy === 'allowed' ? 'AI allowed; prompt logging was enabled on supported sites.' : 'AI not allowed; supported known AI chat sites were blocked during the session.') + '</p><p>' + escapeHtml(session.note || '') + '</p><div class=\"notice\">This student-shared record is limited to the selected browser tab and supported extension events. It is not tamper-proof and cannot prove whether AI was or was not used. The block list is not exhaustive. Review it with the student.</div><h2>Session timeline</h2><ol>' + events + '</ol>' + (prompts ? '<h2>Prompts submitted to supported AI sites</h2>' + prompts : '') + '<footer><small>Generated locally by MON-itor. The student chose to export and share this file.</small></footer></html>';
+    offerDownload(new Blob([page], { type: 'text/html;charset=utf-8' }), slug(session.title) + '-teacher-summary.html');
   }
 
   async function renderSavedSessions() {
@@ -464,12 +520,28 @@
         const declared = document.createElement('p');
         declared.textContent = `Declared resources: ${(session.resources || []).join(', ') || 'None added'}`;
         info.append(heading, meta, declared);
+        if (session.aiPrompts?.length) {
+          const promptDetails = document.createElement('details');
+          const promptSummary = document.createElement('summary');
+          promptSummary.textContent = session.aiPrompts.length + ' submitted AI prompt(s) saved locally';
+          promptDetails.append(promptSummary);
+          session.aiPrompts.forEach(item => {
+            const prompt = document.createElement('pre');
+            prompt.textContent = item.host + ' · ' + formatDate(item.at) + '\n\n' + item.prompt;
+            promptDetails.append(prompt);
+          });
+          info.append(promptDetails);
+        }
         const actions = document.createElement('div');
         actions.className = 'monitor-saved-actions';
         const report = document.createElement('button');
         report.type = 'button';
         report.textContent = 'Download report';
         report.addEventListener('click', () => downloadReport(session));
+        const teacherSummary = document.createElement('button');
+        teacherSummary.type = 'button';
+        teacherSummary.textContent = 'Teacher summary';
+        teacherSummary.addEventListener('click', () => downloadTeacherSummary(session));
         const videoDownload = document.createElement('button');
         videoDownload.type = 'button';
         videoDownload.textContent = 'Download recording';
@@ -483,7 +555,7 @@
           try { await removeSession(session.id); await renderSavedSessions(); }
           catch (error) { setStatus(liveStatus, error.message, true); }
         });
-        actions.append(report, videoDownload, del);
+        actions.append(teacherSummary, report, videoDownload, del);
         card.append(info, actions);
         if (session.blob?.size) {
           const video = document.createElement('video');
@@ -508,6 +580,16 @@
   }
 
   form.addEventListener('submit', startSession);
+  form.querySelectorAll('input[name="ai-policy"]').forEach(input => input.addEventListener('change', updateAiOptions));
+  $('student-reference-id').textContent = studentReferenceId;
+  $('copy-student-reference-id').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(studentReferenceId);
+      setStatus(setupStatus, 'Student reference ID copied. It does not grant access to recordings.');
+    } catch {
+      setStatus(setupStatus, 'Copy was blocked by the browser. Select and copy the ID manually.', true);
+    }
+  });
   $('extension-refresh-tabs').addEventListener('click', () => {
     if (extensionConnected) extensionPost({ type: 'request-tabs' });
   });
@@ -516,6 +598,9 @@
   $('monitor-stop').addEventListener('click', () => finishRecording());
   $('mark-switch').addEventListener('click', () => addEvent(`Student marked an allowed switch: ${$('switch-reason').value}`, 'focus'));
   $('refresh-sessions').addEventListener('click', renderSavedSessions);
+  $('export-teacher-summary').addEventListener('click', () => {
+    if (current) downloadTeacherSummary({ ...current, endedAt: Date.now(), durationMs: Math.max(0, Date.now() - startedAt - pausedTotal) });
+  });
   $('export-report').addEventListener('click', () => { if (current) downloadReport({ ...current, endedAt: Date.now(), durationMs: Math.max(0, Date.now() - startedAt - pausedTotal) }); });
   window.addEventListener('beforeunload', event => {
     if (recorder && ['recording', 'paused'].includes(recorder.state)) {
@@ -528,6 +613,7 @@
     setStatus(setupStatus, 'This browser cannot record a shared screen. Use a recent desktop browser over HTTPS.', true);
   }
   setExtensionStatus('offline', 'Waiting for browser extension');
+  updateAiOptions();
   extensionPost({ type: 'hello' });
   setControls('idle');
   renderSavedSessions();

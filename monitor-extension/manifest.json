@@ -1,17 +1,48 @@
 {
   "manifest_version": 3,
   "name": "MON-itor Study Session Companion",
-  "version": "0.1.0",
-  "description": "Shows allowed tabs and records active browser-tab changes during a MON-itor session.",
-  "permissions": ["tabs", "windows"],
-  "host_permissions": ["https://scriptnovaa.com/*"],
+  "version": "0.2.0",
+  "description": "Records selected-tab activity and applies a student-selected AI-site policy during a MON-itor session.",
+  "permissions": ["tabs", "windows", "declarativeNetRequest"],
+  "host_permissions": [
+    "https://scriptnovaa.com/*",
+    "https://chatgpt.com/*", "https://*.chatgpt.com/*",
+    "https://gemini.google.com/*",
+    "https://claude.ai/*", "https://*.claude.ai/*",
+    "https://copilot.microsoft.com/*", "https://*.copilot.microsoft.com/*", "https://copilot.com/*", "https://*.copilot.com/*",
+    "https://perplexity.ai/*", "https://*.perplexity.ai/*",
+    "https://grok.com/*", "https://*.grok.com/*",
+    "https://deepseek.com/*", "https://*.deepseek.com/*",
+    "https://poe.com/*", "https://*.poe.com/*",
+    "https://meta.ai/*", "https://*.meta.ai/*",
+    "https://chat.mistral.ai/*",
+    "https://qwen.ai/*", "https://*.qwen.ai/*"
+  ],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://scriptnovaa.com/monitor/*"],
       "js": ["content.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*", "https://*.chatgpt.com/*",
+        "https://gemini.google.com/*",
+        "https://claude.ai/*", "https://*.claude.ai/*",
+        "https://copilot.microsoft.com/*", "https://*.copilot.microsoft.com/*", "https://copilot.com/*", "https://*.copilot.com/*",
+        "https://perplexity.ai/*", "https://*.perplexity.ai/*",
+        "https://grok.com/*", "https://*.grok.com/*",
+        "https://deepseek.com/*", "https://*.deepseek.com/*",
+        "https://poe.com/*", "https://*.poe.com/*",
+        "https://meta.ai/*", "https://*.meta.ai/*",
+        "https://chat.mistral.ai/*",
+        "https://qwen.ai/*", "https://*.qwen.ai/*"
+      ],
+      "js": ["ai-capture.js"],
+      "run_at": "document_start"
     }
   ],
+  "web_accessible_resources": [{ "resources": ["blocked.html"], "matches": ["<all_urls>"] }],
   "action": { "default_title": "MON-itor session companion" }
 }
