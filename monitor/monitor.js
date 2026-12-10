@@ -19,7 +19,6 @@
   let current = null;
   let savedUrls = [];
   let timerId = null;
-  let focusAway = false;
   let extensionConnected = false;
   let extensionSessionActive = false;
   let extensionStartWaiter = null;
@@ -118,12 +117,11 @@
       if (key === lastTabEvent && eventAt - lastTabEventAt < 500) return;
       lastTabEvent = key;
       lastTabEventAt = eventAt;
+      const selectionLabel = message.allowed ? 'selected' : 'not selected';
       const label = message.eventType === 'tab-address-changed'
-        ? `Tab address changed · ${host}${message.allowed ? ' · allowed' : ' · not on allowlist'}`
-        : `Active tab · ${host}${message.allowed ? ' · allowed' : ' · not on allowlist'}`;
+        ? `Tab site changed · ${host} · ${selectionLabel}`
+        : `Active tab · ${host} · ${selectionLabel}`;
       addEvent(label, message.allowed ? 'normal' : 'focus');
-    } else if (message.type === 'window-focus-event' && extensionSessionActive && recorder && recorder.state === 'recording') {
-      addEvent(message.eventType === 'browser-lost-focus' ? 'Chrome lost focus · destination not observed' : 'Another Chrome window became active', 'focus');
     }
   }
 
@@ -300,12 +298,12 @@
       if (!extensionConnected) throw new Error('The browser extension disconnected before the session could start. Reconnect it and try again.');
       const resources = [...form.querySelectorAll('input[name="resource"]:checked')].map(input => input.value);
       const title = $('session-title').value.trim() || 'Study session';
-      current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, allowedBrowserTabs: allowedTabs.map(item => extensionTabs.find(tab => tab.id === item.id)?.host || new URL(item.origin).hostname), createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '' };
+      const allowedHosts = [...new Set(allowedTabs.map(item => extensionTabs.find(tab => tab.id === item.id)?.host || new URL(item.origin).hostname))];
+      current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, allowedBrowserTabs: allowedHosts, createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '' };
       chunks = [];
       startedAt = Date.now();
       pausedAt = 0;
       pausedTotal = 0;
-      focusAway = false;
       timeline.replaceChildren();
       $('live-title-caption').textContent = title;
       preview.srcObject = mediaStream;
@@ -509,11 +507,6 @@
     }
   }
 
-  function addFocusEvent(message) {
-    if (!current || !recorder || recorder.state !== 'recording') return;
-    addEvent(message, 'focus');
-  }
-
   form.addEventListener('submit', startSession);
   $('extension-refresh-tabs').addEventListener('click', () => {
     if (extensionConnected) extensionPost({ type: 'request-tabs' });
@@ -524,27 +517,6 @@
   $('mark-switch').addEventListener('click', () => addEvent(`Student marked an allowed switch: ${$('switch-reason').value}`, 'focus'));
   $('refresh-sessions').addEventListener('click', renderSavedSessions);
   $('export-report').addEventListener('click', () => { if (current) downloadReport({ ...current, endedAt: Date.now(), durationMs: Math.max(0, Date.now() - startedAt - pausedTotal) }); });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (!focusAway) addFocusEvent('MON-itor page lost focus · destination not observed');
-      focusAway = true;
-    } else if (focusAway) {
-      addFocusEvent('MON-itor page regained focus');
-      focusAway = false;
-    }
-  });
-  window.addEventListener('blur', () => {
-    if (!document.hidden && !focusAway) {
-      addFocusEvent('Browser window lost focus · destination not observed');
-      focusAway = true;
-    }
-  });
-  window.addEventListener('focus', () => {
-    if (!document.hidden && focusAway) {
-      addFocusEvent('Browser window regained focus');
-      focusAway = false;
-    }
-  });
   window.addEventListener('beforeunload', event => {
     if (recorder && ['recording', 'paused'].includes(recorder.state)) {
       event.preventDefault();

@@ -1,7 +1,6 @@
 'use strict';
 
 const sessions = new Map();
-const pagePorts = new Set();
 
 function safePost(port, message) {
   try { port.postMessage(message); } catch {}
@@ -41,6 +40,11 @@ function broadcastTabEvent(tab, eventType = 'tab-activated') {
   for (const [port, session] of sessions) {
     if (session.paused) continue;
     if (normalized && normalized.id === session.monitorTabId) continue;
+    if (eventType === 'tab-address-changed' && normalized) {
+      const previousOrigin = session.lastOrigins.get(normalized.id);
+      if (previousOrigin === normalized.origin) continue;
+    }
+    if (normalized) session.lastOrigins.set(normalized.id, normalized.origin);
     const event = normalized
       ? { type: 'tab-event', eventType, tabId: normalized.id, host: normalized.host, allowed: selectedStatus(session, normalized), restricted: !normalized.origin }
       : { type: 'tab-event', eventType, host: 'Browser tab', allowed: false, restricted: true };
@@ -50,7 +54,6 @@ function broadcastTabEvent(tab, eventType = 'tab-activated') {
 
 chrome.runtime.onConnect.addListener(port => {
   if (port.name !== 'mon-itor-session') return;
-  pagePorts.add(port);
   const senderTab = port.sender?.tab;
   const state = { monitorTabId: senderTab?.id ?? -1, windowId: senderTab?.windowId ?? chrome.windows.WINDOW_ID_CURRENT };
   safePost(port, { type: 'connected' });
@@ -72,7 +75,7 @@ chrome.runtime.onConnect.addListener(port => {
         safePost(port, { type: 'session-started', ok: false, error: 'Select at least one allowed browser tab first.' });
         return;
       }
-      sessions.set(port, { allowedTabs, paused: false, windowId: state.windowId, monitorTabId: state.monitorTabId });
+      sessions.set(port, { allowedTabs, lastOrigins: new Map(allowedTabs), paused: false, windowId: state.windowId, monitorTabId: state.monitorTabId });
       safePost(port, { type: 'session-started', ok: true });
       return;
     }
@@ -95,7 +98,6 @@ chrome.runtime.onConnect.addListener(port => {
   });
 
   port.onDisconnect.addListener(() => {
-    pagePorts.delete(port);
     sessions.delete(port);
   });
 });
@@ -106,22 +108,5 @@ chrome.tabs.onActivated.addListener(async info => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.url || (changeInfo.status === 'complete' && tab.active)) broadcastTabEvent(tab, 'tab-address-changed');
-});
-
-chrome.windows.onFocusChanged.addListener(windowId => {
-  if (windowId === chrome.windows.WINDOW_ID_NONE) {
-    for (const [port, session] of sessions) {
-      if (!session.paused) safePost(port, { type: 'window-focus-event', eventType: 'browser-lost-focus' });
-    }
-    return;
-  }
-  chrome.tabs.query({ active: true, windowId }, tabs => {
-    const [tab] = tabs || [];
-    if (chrome.runtime.lastError) {
-      for (const [port, session] of sessions) if (!session.paused) safePost(port, { type: 'window-focus-event', eventType: 'other-browser-window' });
-      return;
-    }
-    if (tab) broadcastTabEvent(tab, 'browser-window-focused');
-  });
+  if (tab.active && (changeInfo.url || changeInfo.status === 'complete')) broadcastTabEvent(tab, 'tab-address-changed');
 });
