@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#11131b">
+  <meta name="description" content="A transparent, student-controlled study session log. See what was shared and when focus changed.">
+  <meta name="robots" content="noindex,nofollow">
+  <title>MON-itor · Study session log</title>
+  <link rel="icon" href="/nebula.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/monitor/monitor.css">
+  <script src="/clean-urls.js"></script>
+  <script src="/monitor/monitor.js" defer></script>
+</head>
+<body class="monitor-body">
+  <main class="monitor-shell">
+    <header class="monitor-topbar">
+      <a class="monitor-brand" href="/" aria-label="Nebula home"><img src="/nebula.svg" alt="" width="34" height="34"><span>Nebula</span></a>
+      <span class="monitor-product"><span class="monitor-mark" aria-hidden="true">M</span> MON-itor</span>
+      <a class="monitor-back" href="/">Back to Nebula</a>
+    </header>
+
+    <section class="monitor-hero">
+      <p class="monitor-kicker">A study session record you control</p>
+      <h1>Show your work session,<br><span>on your terms.</span></h1>
+      <p class="monitor-lede">Record a screen or browser tab you choose, mark resources you’re allowed to use, and keep a clear timeline of pauses and focus changes.</p>
+      <div class="monitor-promise" role="note"><strong>What MON-itor can and can’t tell:</strong> it records the shared screen and session events. It does not determine whether you used AI, assign a cheating score, or prove that you did or didn’t use AI.</div>
+    </section>
+
+    <section id="setup-card" class="monitor-card" aria-labelledby="setup-title">
+      <div class="monitor-section-heading"><div><span class="monitor-step">01 · SET UP</span><h2 id="setup-title">Choose what belongs in this session</h2></div><span class="monitor-private-pill">Private to this browser</span></div>
+      <form id="monitor-setup">
+        <label class="monitor-label" for="session-title">Assignment or session name <span>Optional</span></label>
+        <input id="session-title" name="title" maxlength="100" placeholder="For example, Biology notes · Chapter 4">
+
+        <fieldset class="monitor-fieldset">
+          <legend>Resources you’re allowed to use</legend>
+          <p class="monitor-help">These are your declarations for the report. MON-itor does not inspect other devices or verify what is on paper.</p>
+          <div class="monitor-choice-grid">
+            <label class="monitor-choice"><input type="checkbox" name="resource" value="Music or audio"> <span><strong>Music or audio</strong><small>I may switch to music during the session</small></span></label>
+            <label class="monitor-choice"><input type="checkbox" name="resource" value="Reference websites or tabs"> <span><strong>Reference websites or tabs</strong><small>Course pages, documentation, or sources</small></span></label>
+            <label class="monitor-choice"><input type="checkbox" name="resource" value="Calculator or class tools"> <span><strong>Calculator or class tools</strong><small>Tools allowed for this assignment</small></span></label>
+            <label class="monitor-choice"><input type="checkbox" name="resource" value="Paper notes"> <span><strong>Paper notes</strong><small>I’m allowed to consult notes or a printed assignment</small></span></label>
+            <label class="monitor-choice"><input type="checkbox" name="resource" value="Phone"> <span><strong>Phone</strong><small>I’m allowed to use my phone for this assignment</small></span></label>
+            <label class="monitor-choice"><input type="checkbox" name="resource" value="Other allowed materials"> <span><strong>Other materials</strong><small>I’ll describe them in my own session notes</small></span></label>
+          </div>
+        </fieldset>
+
+        <label class="monitor-label" for="session-note">Note for the session report <span>Optional</span></label>
+        <textarea id="session-note" maxlength="500" rows="2" placeholder="For example, the teacher asked me to use the course glossary."></textarea>
+
+        <p class="monitor-help monitor-capture-limit">This preview records one browser-selected tab, window, or screen at a time. It doesn’t enumerate all open tabs or track the destination when you switch away.</p>
+        <label class="monitor-consent"><input id="screen-consent" type="checkbox" required><span>I understand the browser will ask me to choose a screen, window, or tab to share. Anything visible in that shared area may be recorded. I’ll stop the session before showing private information.</span></label>
+        <div class="monitor-action-row"><button id="monitor-start" class="monitor-primary" type="submit">Choose screen and start</button><p class="monitor-help">Camera and microphone stay off. The recording is saved only in this browser; it is not uploaded to Nebula. Recording size varies, so download a copy before deleting it here.</p></div>
+        <p id="setup-status" class="monitor-status" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section id="live-card" class="monitor-card monitor-live" aria-labelledby="live-title" hidden>
+      <div class="monitor-section-heading"><div><span class="monitor-step">02 · IN SESSION</span><h2 id="live-title">Your study session</h2></div><span id="recording-indicator" class="monitor-state"><i></i> Not recording</span></div>
+      <div class="monitor-live-grid">
+        <div class="monitor-player-wrap">
+          <video id="screen-preview" playsinline muted autoplay hidden aria-label="Preview of the screen you chose to share"></video>
+          <div id="player-empty" class="monitor-player-empty"><span aria-hidden="true">▣</span><strong>Your shared screen preview</strong><small>Only the area you chose in the browser picker is captured.</small></div>
+          <div class="monitor-player-caption"><span id="live-title-caption">Study session</span><time id="session-timer">00:00</time></div>
+        </div>
+        <div class="monitor-session-controls">
+          <div class="monitor-control-copy"><span>SESSION CONTROLS</span><strong>Take a break whenever you need.</strong><small>Pausing stops the recorded media until you resume.</small></div>
+          <div class="monitor-control-buttons"><button id="monitor-pause" type="button" disabled>Pause · on break</button><button id="monitor-resume" type="button" disabled>Resume session</button><button id="monitor-stop" class="monitor-stop" type="button" disabled>Stop and save</button></div>
+          <div class="monitor-mark-switch"><label for="switch-reason">Mark an allowed switch</label><div><select id="switch-reason"><option>Music or audio</option><option>Reference tab</option><option>Class tool or calculator</option><option>Other allowed resource</option></select><button id="mark-switch" type="button" disabled>Add to timeline</button></div></div>
+          <p id="live-status" class="monitor-status" role="status" aria-live="polite">Choose a screen to begin.</p>
+        </div>
+      </div>
+      <div class="monitor-timeline-wrap"><div class="monitor-timeline-heading"><div><h3>Session timeline</h3><p>Focus events say only that this MON-itor page lost or regained focus. The destination is not observed.</p></div><button id="export-report" type="button" disabled>Download report</button></div><ol id="session-timeline" class="monitor-timeline"><li class="timeline-empty">Your session events will appear here.</li></ol></div>
+    </section>
+
+    <section class="monitor-card monitor-saved" aria-labelledby="saved-title">
+      <div class="monitor-section-heading"><div><span class="monitor-step">03 · YOUR RECORDS</span><h2 id="saved-title">Saved on this device</h2></div><button id="refresh-sessions" class="monitor-subtle-button" type="button">Refresh</button></div>
+      <p class="monitor-help">Completed recordings stay in this browser’s local storage. They aren’t connected to your Nebula account or available on other devices in this first version. Download a copy before clearing browser data.</p>
+      <div id="saved-sessions" class="monitor-saved-list"><p class="monitor-empty">No completed sessions yet.</p></div>
+    </section>
+
+    <footer class="monitor-footer"><span>MON-itor preview · built for transparent study records</span><nav aria-label="Footer"><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/">Nebula home</a></nav></footer>
+  </main>
+</body>
+</html>
