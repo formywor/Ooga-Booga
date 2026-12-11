@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/monitor/monitor.css">
   <script src="/clean-urls.js"></script>
-  <script src="/monitor/monitor.js" defer></script>
+  <script src="/monitor/monitor.js?v=20261211-camera-check" defer></script>
 </head>
 <body class="monitor-body">
   <main class="monitor-shell">
@@ -75,14 +75,15 @@
 
         <fieldset class="monitor-fieldset monitor-camera-fieldset">
           <legend>Camera check · required for this preview</legend>
-          <p class="monitor-help">A live camera preview stays on this device and is not added to the recording, analyzed for gaze or behavior, or uploaded. You can stop the session at any time. Camera availability is not evidence that AI was or was not used.</p>
-          <label class="monitor-consent"><input id="camera-consent" type="checkbox" required><span>I agree to turn on my camera preview for this session. I understand it is not recorded or analyzed by MON-itor.</span></label>
+          <p class="monitor-help">Camera video is never added to the screen recording or uploaded. If you opt in below, MON-itor downloads Google’s MediaPipe code and model, then checks for a visible face on this device. Google receives MediaPipe usage and performance metrics, but not camera frames. Only changes in the yes/no face-detection result are saved to the log. It does not identify anyone, estimate gaze, detect phones or paper, or determine AI use. Detection can be wrong; log entries are not proof of attention or cheating. <a href="https://developers.google.com/edge/mediapipe/solutions/privacy" target="_blank" rel="noopener">MediaPipe privacy notice</a>.</p>
+          <label class="monitor-consent"><input id="camera-consent" type="checkbox" required><span>I agree to turn on my camera preview. Camera video is never included in the screen recording or uploaded.</span></label>
+          <label class="monitor-consent"><input id="camera-analysis-consent" type="checkbox"><span>I agree to load MediaPipe and allow Google to receive its usage/performance metrics. Camera frames stay on this device; only face-detection status changes are saved in my log.</span></label>
         </fieldset>
         <label class="monitor-label" for="recording-surface">What should the video capture?</label>
         <select id="recording-surface"><option value="window">Chrome window · show page switches</option><option value="browser">One browser tab · one page only</option></select>
         <p class="monitor-help monitor-capture-limit">Choose the Chrome window that contains your allowed tabs to record tab switches. The video includes anything visible in that window, including the tab bar. The extension logs active-tab titles and hostnames in this Chrome window only; other apps and devices aren’t monitored.</p>
         <label class="monitor-consent"><input id="screen-consent" type="checkbox" required><span>I understand the browser will ask me to choose a Chrome window or one browser tab. Anything visible in my selected capture may be recorded. I’ll close private tabs and stop before showing private information.</span></label>
-        <div class="monitor-action-row"><button id="monitor-start" class="monitor-primary" type="submit" disabled>Choose capture and start</button><p class="monitor-help">The camera preview is local only and is not recorded. Video and logs stay in this browser unless you download or share them. Recording size varies, so keep enough device storage and download a copy before deleting it here.</p></div>
+        <div class="monitor-action-row"><button id="monitor-start" class="monitor-primary" type="submit" disabled>Choose capture and start</button><p class="monitor-help">The camera feed stays hidden and is not recorded. Video and logs stay in this browser unless you download or share them. Recording size varies, so keep enough device storage and download a copy before deleting it here.</p></div>
         <p id="setup-status" class="monitor-status" role="status" aria-live="polite"></p>
       </form>
     </section>
@@ -96,7 +97,7 @@
           <div class="monitor-player-caption"><span id="live-title-caption">Study session</span><time id="session-timer">00:00</time></div>
         </div>
         <div class="monitor-session-controls">
-          <div class="monitor-camera-card"><div><strong>Camera preview · local only</strong><small>Not recorded, analyzed, or uploaded</small></div><video id="camera-preview" playsinline muted autoplay hidden aria-label="Your local camera preview"></video></div>
+          <div class="monitor-camera-card"><div><strong>Camera analysis · local frames only</strong><small id="camera-analysis-status" aria-live="polite">Face-presence checks are off.</small></div><video id="camera-preview" playsinline muted autoplay hidden aria-hidden="true"></video></div>
           <div class="monitor-control-copy"><span>SESSION CONTROLS</span><strong>Take a break whenever you need.</strong><small>Pausing stops recording and tab monitoring until you resume.</small></div>
           <div class="monitor-control-buttons"><button id="monitor-pause" type="button" disabled>Pause · on break</button><button id="monitor-resume" type="button" disabled>Resume session</button><button id="monitor-stop" class="monitor-stop" type="button" disabled>Stop and save</button></div>
           <div class="monitor-mark-switch"><label for="switch-reason">Mark an allowed switch</label><div><select id="switch-reason"><option>Music or audio</option><option>Reference tab</option><option>Class tool or calculator</option><option>Other allowed resource</option></select><button id="mark-switch" type="button" disabled>Add to timeline</button></div></div>

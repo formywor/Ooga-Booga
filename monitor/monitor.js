@@ -16,6 +16,12 @@
   let dbPromise;
   let mediaStream = null;
   let cameraStream = null;
+  let cameraFaceDetector = null;
+  let cameraAnalysisInit = null;
+  let cameraAnalysisGeneration = 0;
+  let cameraAnalysisTimer = null;
+  let cameraAnalysisBusy = false;
+  let cameraFaceState = null;
   let recorder = null;
   let chunks = [];
   let current = null;
@@ -285,17 +291,91 @@
   }
 
   function stopCamera() {
+    cameraAnalysisGeneration++;
+    if (cameraAnalysisTimer) clearInterval(cameraAnalysisTimer);
+    cameraAnalysisTimer = null;
+    cameraAnalysisBusy = false;
+    cameraFaceDetector?.close?.();
     if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
     cameraStream = null;
+    cameraFaceDetector = null;
+    cameraAnalysisInit = null;
+    cameraFaceState = null;
     cameraPreview.srcObject = null;
     cameraPreview.hidden = true;
+  }
+
+  async function startCameraAnalysis() {
+    const status = $('camera-analysis-status');
+    if (!$('camera-analysis-consent').checked) {
+      status.textContent = 'Face-presence checks are off.';
+      current.cameraAnalysisEnabled = false;
+      return;
+    }
+    current.cameraAnalysisEnabled = true;
+    const generation = ++cameraAnalysisGeneration;
+    status.textContent = 'Loading the on-device face detector…';
+    try {
+      if (!cameraAnalysisInit) {
+        cameraAnalysisInit = (async () => {
+          const { FilesetResolver, FaceDetector } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs');
+          const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm');
+          return FaceDetector.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite' },
+            runningMode: 'VIDEO',
+            minDetectionConfidence: 0.5
+          });
+        })();
+      }
+      const detector = await cameraAnalysisInit;
+      if (generation !== cameraAnalysisGeneration || recorder?.state !== 'recording') {
+        detector.close?.();
+        return;
+      }
+      cameraFaceDetector = detector;
+      cameraFaceState = null;
+      status.textContent = 'Local check is on · detection may miss or misread faces.';
+    } catch {
+      cameraFaceDetector = null;
+      cameraAnalysisInit = null;
+      status.textContent = 'Face detector could not load. Camera video was not saved or uploaded.';
+      addEvent('On-device face detector could not load', 'normal');
+      return;
+    }
+
+    const inspectFrame = async () => {
+      if (!cameraFaceDetector || cameraAnalysisBusy || !cameraStream || !current || recorder?.state !== 'recording' || cameraPreview.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+      cameraAnalysisBusy = true;
+      try {
+        const result = cameraFaceDetector.detectForVideo(cameraPreview, performance.now());
+        const faceVisible = Boolean(result.detections?.length);
+        if (faceVisible !== cameraFaceState) {
+          cameraFaceState = faceVisible;
+          const label = faceVisible ? 'Local camera check · a face was detected' : 'Local camera check · no face was detected';
+          status.textContent = faceVisible ? 'Face detected · this check can be wrong.' : 'No face detected · this check can be wrong.';
+          addEvent(label, 'normal', Date.now(), { eventType: 'camera-face-presence', detected: faceVisible });
+        }
+      } catch {
+        status.textContent = 'Local face check paused after a browser detection error.';
+        if (cameraFaceState !== 'error') {
+          cameraFaceState = 'error';
+          addEvent('Local face-presence check unavailable after a detection error', 'normal');
+        }
+        if (cameraAnalysisTimer) clearInterval(cameraAnalysisTimer);
+        cameraAnalysisTimer = null;
+      } finally {
+        cameraAnalysisBusy = false;
+      }
+    };
+    inspectFrame();
+    cameraAnalysisTimer = setInterval(inspectFrame, 1800);
   }
 
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access is not available in this browser.');
     cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
     cameraPreview.srcObject = cameraStream;
-    cameraPreview.hidden = false;
+    cameraPreview.hidden = true;
     await cameraPreview.play().catch(() => {});
     cameraStream.getVideoTracks()[0]?.addEventListener('ended', () => {
       if (recorder?.state === 'recording') {
@@ -365,7 +445,7 @@
       const resources = [...form.querySelectorAll('input[name="resource"]:checked')].map(input => input.value);
       const title = $('session-title').value.trim() || 'Study session';
       const allowedHosts = [...new Set(allowedTabs.map(item => extensionTabs.find(tab => tab.id === item.id)?.host || new URL(item.origin).hostname))];
-      current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, allowedBrowserTabs: allowedHosts, captureSurface: shareSurface, createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '' };
+      current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, allowedBrowserTabs: allowedHosts, captureSurface: shareSurface, createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '', cameraAnalysisEnabled: $('camera-analysis-consent').checked };
       chunks = [];
       current.aiPolicy = aiPolicy;
       current.aiPrompts = [];
@@ -397,6 +477,8 @@
       recorder.addEventListener('error', e => setStatus(liveStatus, `The recorder reported an error: ${e.error?.message || 'unknown recording error'}. Stop and save if possible.`, true));
       recorder.addEventListener('stop', persistRecording, { once: true });
       recorder.start(1000);
+      $('camera-analysis-status').textContent = current.cameraAnalysisEnabled ? 'Starting local face-presence check…' : 'Face-presence checks are off.';
+      startCameraAnalysis();
       extensionPost({ type: 'recording-started' });
       setControls('recording');
       timerId = setInterval(updateTimer, 500);
@@ -421,6 +503,8 @@
   function pauseSession() {
     if (!recorder || recorder.state !== 'recording') return;
     recorder.pause();
+    if (cameraAnalysisTimer) clearInterval(cameraAnalysisTimer);
+    cameraAnalysisTimer = null;
     stopCamera();
     extensionPost({ type: 'pause-session' });
     pausedAt = Date.now();
@@ -439,7 +523,8 @@
     recorder.resume();
     extensionPost({ type: 'resume-session' });
     addEvent('Session resumed', 'break', now);
-    addEvent('Camera preview resumed · local only', 'normal', now);
+    addEvent('Camera preview resumed · local only; not recorded', 'normal', now);
+    startCameraAnalysis();
     setControls('recording');
     setStatus(liveStatus, 'Recording resumed. Camera preview is local only.');
     $('monitor-resume').disabled = false;
@@ -512,7 +597,9 @@
       allowedBrowserWebsitesSelectedByStudent: session.allowedBrowserTabs || [],
       aiUseSetting: session.aiPolicy === 'allowed' ? 'AI allowed; supported prompt submissions are logged below.' : 'AI not allowed; listed AI chat websites were blocked while the session was active.',
       submittedAiPrompts: session.aiPrompts || [],
-      camera: 'Camera permission and a local preview were active during recording segments. Camera video was not recorded, analyzed, or uploaded.',
+      camera: session.cameraAnalysisEnabled
+        ? 'Camera video was not recorded or uploaded. The student opted into MediaPipe face-presence checks processed on-device. Google receives MediaPipe usage/performance metrics, not camera frames. Only changes in detection status were logged. This can be inaccurate and does not determine attention or AI use.'
+        : 'Camera permission and a local preview were active during recording segments. Camera video was not recorded or uploaded; local face-presence checks were off.',
       recordingSurface: session.captureSurface === 'window' ? 'Student-selected browser window' : 'Student-selected browser tab',
       startedAt: new Date(session.createdAt).toISOString(),
       endedAt: session.endedAt ? new Date(session.endedAt).toISOString() : null,
