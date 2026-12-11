@@ -1,6 +1,6 @@
 # MON-itor browser companion preview
 
-This Chrome extension is required to start a MON-itor session. It lists tab titles and website hosts so the student can choose allowed tabs, then records active-tab changes during the session.
+This Chrome extension is required to start a MON-itor session. It lists tab titles and website hosts so the student can choose allowed tabs, then records active-tab changes in the selected Chrome window during the session. MON-itor’s page records the student-selected window or tab locally; the window option can show page switches in the video.
 
 ## AI-use setting
 
@@ -12,7 +12,7 @@ Supported AI-site DOMs can change. Prompt capture may miss a submission or captu
 
 ## Data and limits
 
-The website stores the recording, tab timeline, and any consented prompt log in this browser only. The extension does not read cookies or passwords. It does not see other browsers, profiles, apps, or devices. The student reference ID is local to this browser and is only a label for reports the student chooses to share; it is not a login or a teacher lookup key. The extension and page are client-side software, not tamper-proof evidence that AI was or was not used.
+The website stores the recording, tab timeline, and any consented prompt log in this browser only. The extension records tab titles and hostnames in the Chrome window containing the MON-itor page; it does not capture full URLs or page contents. The screen video may show anything visible in the selected capture, including private tabs, so close private pages first. The camera preview stays local and is not recorded or analyzed. The extension does not read cookies or passwords. It does not see other browsers, profiles, apps, or devices. The student reference ID is local to this browser and is only a label for reports the student chooses to share; it is not a login or a teacher lookup key. The extension and page are client-side software, not tamper-proof evidence that AI was or was not used.
 
 ## Install the preview in Chrome
 
@@ -22,6 +22,6 @@ The website stores the recording, tab timeline, and any consented prompt log in 
 4. Select **Load unpacked** and choose the extracted folder that directly contains manifest.json.
 5. Accept Chrome's host-access request for the listed AI sites.
 6. Refresh already-open AI-site tabs, then refresh https://scriptnovaa.com/monitor/.
-7. Select allowed tabs, choose the AI setting, check the required consent boxes, and start.
+7. Select allowed tabs, choose the AI setting, choose **Chrome window** to show page switches in the recording (or **One browser tab** to record one page), check the required consent boxes, and start. In Chrome’s picker, select the matching Chrome window or tab.
 
 The extension requests tabs, windows, and declarativeNetRequest permissions. It has site access only to ScriptNovaa's MON-itor page and the specific AI-site hosts listed in manifest.json. Remove it from Chrome whenever you no longer want it installed.

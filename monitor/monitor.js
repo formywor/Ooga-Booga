@@ -7,6 +7,7 @@
   const setupCard = $('setup-card');
   const liveCard = $('live-card');
   const preview = $('screen-preview');
+  const cameraPreview = $('camera-preview');
   const playerEmpty = $('player-empty');
   const timeline = $('session-timeline');
   const setupStatus = $('setup-status');
@@ -14,6 +15,7 @@
   const savedList = $('saved-sessions');
   let dbPromise;
   let mediaStream = null;
+  let cameraStream = null;
   let recorder = null;
   let chunks = [];
   let current = null;
@@ -52,7 +54,7 @@
 
   function updateStartAvailability() {
     const hasAllowedTab = Boolean(document.querySelector('input[name="allowed-browser-tab"]:checked'));
-    $('monitor-start').disabled = !extensionConnected || !hasAllowedTab || !navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder;
+    $('monitor-start').disabled = !extensionConnected || !hasAllowedTab || !navigator.mediaDevices?.getDisplayMedia || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
   }
 
   function updateAiOptions() {
@@ -135,16 +137,17 @@
       if (!message.ok) setStatus(setupStatus, message.error || 'The extension could not start tab monitoring.', true);
     } else if (message.type === 'tab-event' && extensionSessionActive && recorder && recorder.state === 'recording') {
       const host = String(message.host || 'Browser tab').slice(0, 253);
-      const key = `${message.eventType}|${message.tabId || ''}|${host}|${Boolean(message.allowed)}|${Boolean(message.restricted)}`;
+      const title = String(message.title || host).slice(0, 200);
+      const key = `${message.eventType}|${message.tabId || ''}|${host}|${title}|${Boolean(message.allowed)}|${Boolean(message.restricted)}`;
       const eventAt = Date.now();
       if (key === lastTabEvent && eventAt - lastTabEventAt < 500) return;
       lastTabEvent = key;
       lastTabEventAt = eventAt;
-      const selectionLabel = message.allowed ? 'selected' : 'not selected';
+      const selectionLabel = message.allowed ? 'allowed tab' : 'not selected';
       const label = message.eventType === 'tab-address-changed'
-        ? `Tab site changed · ${host} · ${selectionLabel}`
-        : `Active tab · ${host} · ${selectionLabel}`;
-      addEvent(label, message.allowed ? 'normal' : 'focus');
+        ? `Page changed · ${title} · ${host} · ${selectionLabel}`
+        : `Switched to ${title} · ${host} · ${selectionLabel}`;
+      addEvent(label, message.allowed ? 'normal' : 'focus', eventAt, { eventType: message.eventType, tabTitle: title, host, allowed: Boolean(message.allowed) });
     } else if (message.type === 'ai-prompt' && extensionSessionActive && recorder?.state === 'recording' && current?.aiPolicy === 'allowed') {
       const prompt = String(message.prompt || '').trim().slice(0, 12000);
       if (!prompt) return;
@@ -224,10 +227,12 @@
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  function addEvent(label, kind = 'normal', at = Date.now()) {
+  function addEvent(label, kind = 'normal', at = Date.now(), details = {}) {
     if (!current) return;
-    const elapsed = Math.max(0, at - current.createdAt);
-    const event = { at, elapsedMs: elapsed, label, kind };
+    const origin = startedAt || current.createdAt;
+    const pausedUntilAt = pausedAt ? Math.max(0, at - pausedAt) : 0;
+    const elapsed = Math.max(0, at - origin - pausedTotal - pausedUntilAt);
+    const event = { at, elapsedMs: elapsed, label, kind, ...details };
     current.events.push(event);
     appendEvent(event);
   }
@@ -279,11 +284,33 @@
     indicator.lastChild.textContent = ` ${text}`;
   }
 
+  function stopCamera() {
+    if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+    cameraPreview.srcObject = null;
+    cameraPreview.hidden = true;
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access is not available in this browser.');
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    cameraPreview.srcObject = cameraStream;
+    cameraPreview.hidden = false;
+    await cameraPreview.play().catch(() => {});
+    cameraStream.getVideoTracks()[0]?.addEventListener('ended', () => {
+      if (recorder?.state === 'recording') {
+        addEvent('Camera preview stopped · session ended', 'normal');
+        finishRecording();
+      }
+    }, { once: true });
+  }
+
   function clearStream() {
     if (timerId) clearInterval(timerId);
     timerId = null;
     if (mediaStream) mediaStream.getTracks().forEach(track => track.stop());
     mediaStream = null;
+    stopCamera();
     preview.srcObject = null;
     preview.hidden = true;
     playerEmpty.hidden = false;
@@ -291,7 +318,7 @@
 
   async function startSession(event) {
     event.preventDefault();
-    if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
+    if (!navigator.mediaDevices?.getDisplayMedia || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setStatus(setupStatus, 'Screen recording is not supported in this browser. Try an up-to-date Chrome, Edge, or Firefox window over HTTPS.', true);
       return;
     }
@@ -325,23 +352,25 @@
       if (!monitoringStarted) throw new Error('The extension did not confirm tab and AI monitoring. Reconnect it and try again.');
       extensionSessionActive = true;
       setExtensionStatus('session', 'Monitoring this session');
-      setStatus(setupStatus, 'Choose one browser tab in the browser prompt.');
-      mediaStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 12, max: 15 } }, audio: false, preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'exclude' });
+      const requestedSurface = $('recording-surface').value;
+      setStatus(setupStatus, requestedSurface === 'window' ? 'Choose the Chrome window in the browser share prompt to include tab switches.' : 'Choose one browser tab in the browser share prompt.');
+      mediaStream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: requestedSurface, frameRate: { ideal: 12, max: 15 } }, audio: false, preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'exclude' });
       const shareSurface = mediaStream.getVideoTracks()[0]?.getSettings?.().displaySurface;
-      if (shareSurface !== 'browser') {
+      if (shareSurface !== requestedSurface) {
         clearStream();
-        throw new Error('The browser did not confirm a single tab was selected. In Chrome, choose the Tab option and select one tab, then try again.');
+        throw new Error(requestedSurface === 'window' ? 'Choose Window and select the Chrome window that contains your allowed tabs. Try again.' : 'Choose Tab and select one browser tab. Try again.');
       }
       if (!extensionConnected) throw new Error('The browser extension disconnected before the session could start. Reconnect it and try again.');
+      try { await startCamera(); } catch { throw new Error('Camera permission is required for this session. Allow camera access in the browser and try again.'); }
       const resources = [...form.querySelectorAll('input[name="resource"]:checked')].map(input => input.value);
       const title = $('session-title').value.trim() || 'Study session';
       const allowedHosts = [...new Set(allowedTabs.map(item => extensionTabs.find(tab => tab.id === item.id)?.host || new URL(item.origin).hostname))];
-      current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, allowedBrowserTabs: allowedHosts, createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '' };
+      current = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`, title, note: $('session-note').value.trim(), resources, allowedBrowserTabs: allowedHosts, captureSurface: shareSurface, createdAt: Date.now(), endedAt: null, durationMs: 0, events: [], blob: null, mimeType: '' };
       chunks = [];
       current.aiPolicy = aiPolicy;
       current.aiPrompts = [];
       current.studentReferenceId = studentReferenceId;
-      startedAt = Date.now();
+      startedAt = current.createdAt;
       pausedAt = 0;
       pausedTotal = 0;
       timeline.replaceChildren();
@@ -351,7 +380,8 @@
       playerEmpty.hidden = true;
       liveCard.hidden = false;
       setupCard.hidden = true;
-      addEvent('Recording started · one browser tab selected by student', 'normal', startedAt);
+      addEvent(shareSurface === 'window' ? 'Recording started · student-selected Chrome window' : 'Recording started · student-selected browser tab', 'normal', startedAt);
+      addEvent('Camera preview active · local only; not recorded or analyzed', 'normal', startedAt);
       addEvent(aiPolicy === 'allowed' ? 'AI allowed · submitted prompts will be saved locally' : 'AI not allowed · listed AI chat websites blocked during this session', 'normal', startedAt);
       addEvent(`Tab monitoring started · ${current.allowedBrowserTabs.join(', ')}`, 'normal', startedAt);
       const captureTrack = mediaStream.getVideoTracks()[0];
@@ -371,7 +401,7 @@
       setControls('recording');
       timerId = setInterval(updateTimer, 500);
       setStatus(setupStatus, '');
-      setStatus(liveStatus, 'Recording locally. Use Pause for breaks, then Stop and save when finished.');
+      setStatus(liveStatus, shareSurface === 'window' ? 'Recording the selected window locally. Switching Chrome tabs will appear in the video and the log.' : 'Recording the selected tab locally. Use Pause for breaks, then Stop and save when finished.');
     } catch (error) {
       if (extensionSessionActive || extensionConnected) extensionPost({ type: 'stop-session' });
       extensionSessionActive = false;
@@ -391,6 +421,7 @@
   function pauseSession() {
     if (!recorder || recorder.state !== 'recording') return;
     recorder.pause();
+    stopCamera();
     extensionPost({ type: 'pause-session' });
     pausedAt = Date.now();
     addEvent('Break started · recording paused', 'break', pausedAt);
@@ -399,15 +430,19 @@
     setStatus(liveStatus, 'On break. The recording is paused; press Resume when you’re ready.');
   }
 
-  function resumeSession() {
+  async function resumeSession() {
     if (!recorder || recorder.state !== 'paused') return;
+    $('monitor-resume').disabled = true;
+    try { await startCamera(); } catch (error) { setStatus(liveStatus, 'Turn your camera back on to resume. ' + (error?.message || ''), true); $('monitor-resume').disabled = false; return; }
     const now = Date.now();
     pausedTotal += now - pausedAt;
     recorder.resume();
     extensionPost({ type: 'resume-session' });
     addEvent('Session resumed', 'break', now);
+    addEvent('Camera preview resumed · local only', 'normal', now);
     setControls('recording');
-    setStatus(liveStatus, 'Recording resumed.');
+    setStatus(liveStatus, 'Recording resumed. Camera preview is local only.');
+    $('monitor-resume').disabled = false;
   }
 
   function finishRecording() {
@@ -477,12 +512,21 @@
       allowedBrowserWebsitesSelectedByStudent: session.allowedBrowserTabs || [],
       aiUseSetting: session.aiPolicy === 'allowed' ? 'AI allowed; supported prompt submissions are logged below.' : 'AI not allowed; listed AI chat websites were blocked while the session was active.',
       submittedAiPrompts: session.aiPrompts || [],
+      camera: 'Camera permission and a local preview were active during recording segments. Camera video was not recorded, analyzed, or uploaded.',
+      recordingSurface: session.captureSurface === 'window' ? 'Student-selected browser window' : 'Student-selected browser tab',
       startedAt: new Date(session.createdAt).toISOString(),
       endedAt: session.endedAt ? new Date(session.endedAt).toISOString() : null,
       activeDurationSeconds: Math.round((session.durationMs || 0) / 1000),
       events: session.events || []
     };
     offerDownload(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), `${slug(session.title)}-session-report.json`);
+  }
+
+  function downloadLog(session) {
+    const quote = value => '"' + String(value ?? '').replaceAll('"', '""') + '"';
+    const rows = [['video_time', 'active_seconds', 'local_time', 'event_type', 'website', 'allowed', 'details']];
+    for (const item of session.events || []) rows.push([elapsedLabel(item.elapsedMs), (Math.max(0, item.elapsedMs || 0) / 1000).toFixed(3), formatDate(item.at), item.eventType || item.kind || 'event', item.host || '', item.allowed === undefined ? '' : item.allowed ? 'yes' : 'no', item.label || '']);
+    offerDownload(new Blob([rows.map(row => row.map(quote).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${slug(session.title)}-session-log.csv`);
   }
 
   function escapeHtml(value) {
@@ -542,6 +586,10 @@
         teacherSummary.type = 'button';
         teacherSummary.textContent = 'Teacher summary';
         teacherSummary.addEventListener('click', () => downloadTeacherSummary(session));
+        const logDownload = document.createElement('button');
+        logDownload.type = 'button';
+        logDownload.textContent = 'Download log';
+        logDownload.addEventListener('click', () => downloadLog(session));
         const videoDownload = document.createElement('button');
         videoDownload.type = 'button';
         videoDownload.textContent = 'Download recording';
@@ -555,7 +603,7 @@
           try { await removeSession(session.id); await renderSavedSessions(); }
           catch (error) { setStatus(liveStatus, error.message, true); }
         });
-        actions.append(teacherSummary, report, videoDownload, del);
+        actions.append(teacherSummary, report, videoDownload, logDownload, del);
         card.append(info, actions);
         if (session.blob?.size) {
           const video = document.createElement('video');
@@ -567,6 +615,38 @@
           savedUrls.push(url);
           video.src = url;
           card.append(video);
+          const log = document.createElement('details');
+          log.className = 'monitor-recording-log';
+          const summary = document.createElement('summary');
+          summary.textContent = `Session log · ${(session.events || []).length} events · click an entry to jump in the video`;
+          const list = document.createElement('ol');
+          list.className = 'monitor-timeline monitor-saved-timeline';
+          for (const event of session.events || []) {
+            const row = document.createElement('li');
+            if (event.kind === 'break') row.classList.add('break-event');
+            if (event.kind === 'focus') row.classList.add('focus-event');
+            const time = document.createElement('time');
+            time.textContent = elapsedLabel(event.elapsedMs);
+            const jump = document.createElement('button');
+            jump.type = 'button';
+            jump.className = 'monitor-seek-event';
+            jump.textContent = event.label;
+            jump.title = `Jump to ${elapsedLabel(event.elapsedMs)} in this recording`;
+            jump.addEventListener('click', () => {
+              const seek = () => {
+                const target = Math.max(0, (event.elapsedMs || 0) / 1000);
+                video.currentTime = Number.isFinite(video.duration) ? Math.min(target, video.duration) : target;
+                video.play().catch(() => {});
+              };
+              if (video.readyState >= HTMLMediaElement.HAVE_METADATA) seek();
+              else video.addEventListener('loadedmetadata', seek, { once: true });
+            });
+            row.append(time, jump);
+            list.append(row);
+          }
+          if (!session.events?.length) { const empty = document.createElement('li'); empty.className = 'timeline-empty'; empty.textContent = 'No events were recorded.'; list.append(empty); }
+          log.append(summary, list);
+          card.append(log);
         }
         savedList.append(card);
       });

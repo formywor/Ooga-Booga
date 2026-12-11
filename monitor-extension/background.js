@@ -98,7 +98,7 @@ function selectedStatus(session, tab) {
 function broadcastTabEvent(tab, eventType = 'tab-activated') {
   const normalized = tabInfo(tab);
   for (const [port, session] of sessions) {
-    if (session.paused) continue;
+    if (session.paused || Number.isInteger(tab?.windowId) && tab.windowId !== session.windowId) continue;
     if (normalized && normalized.id === session.monitorTabId) continue;
     if (eventType === 'tab-address-changed' && normalized) {
       const previousOrigin = session.lastOrigins.get(normalized.id);
@@ -106,7 +106,7 @@ function broadcastTabEvent(tab, eventType = 'tab-activated') {
     }
     if (normalized) session.lastOrigins.set(normalized.id, normalized.origin);
     const event = normalized
-      ? { type: 'tab-event', eventType, tabId: normalized.id, host: normalized.host, allowed: selectedStatus(session, normalized), restricted: !normalized.origin }
+      ? { type: 'tab-event', eventType, tabId: normalized.id, host: normalized.host, title: normalized.title, allowed: selectedStatus(session, normalized), restricted: !normalized.origin }
       : { type: 'tab-event', eventType, host: 'Browser tab', allowed: false, restricted: true };
     safePost(port, event);
   }
